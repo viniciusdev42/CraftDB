@@ -1,6 +1,17 @@
-/* Teste de estresse do Execution Plan: corretude (Index == Table Scan) e qualidade da decisao.
- * Compile a partir da raiz do projeto, ajustando o include abaixo ao seu layout:
- *   gcc -Wall -Wextra -Isrc -o teste teste_execution_plan.c */
+/* ========= TESTE EXECUTION_PLAN ============================================
+ * 
+ * Valida a criacao e execucao de planos de consulta comparando estatisticas
+ * estimadas versus reais, divergencia entre scan de indice e tabela, custo de
+ * leitura em disco e ausencia de pin vazado no cache.
+ * ============================================================================
+ *
+ * Testa as seguintes operações:
+ *  1.executar
+ *  2.contar_folhas
+ *  3.aleat
+ *  4.rodar
+ *  5.main
+ */
 #include "../../modules/executor/plan/execution_plan.c"
 
 typedef struct { int32_t ids[4096]; int n; } Ids;

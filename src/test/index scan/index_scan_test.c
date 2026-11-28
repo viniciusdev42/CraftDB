@@ -1,33 +1,40 @@
-/* ============================================================
- *              TESTES SIMPLES DO INDEX SCAN
- * ============================================================
+/* =========  TESTE INDEX_SCAN ===============================
+ * 
+ * Valida a varredura por indice (Index Scan) em consultas SQL,
+ * verificando buscas pontuais, intervalos, condicoes residuais,
+ * equivalencia com Table Scan e tratamento de erros.
+ * =============================================================
  *
- * Coloque este arquivo na mesma pasta de index_scan.c e compile com:
- *
- *     gcc -Wall -o index_scan_test index_scan_test.c && ./index_scan_test
- *
- * Os testes usam apenas a interface publica do operador:
- *     index_scan_abrir / index_scan_next / index_scan_fechar
- * sobre a tabela alunos(id INT, nome CHAR), com 12 linhas inseridas
- * fora de ordem (varias folhas na B+, pois MAX_CHAVES = 3).
- *
- * Nao ha main de index_scan.c envolvido (so existe com -DINDEX_SCAN_MAIN).
+ * Testa as seguintes operacoes:
+ *  1. teste_busca_pontual
+ *  2. teste_conteudo_da_row
+ *  3. teste_faixa_fechada
+ *  4. teste_faixa_com_residual
+ *  5. teste_faixa_vazia
+ *  6. teste_limites_da_faixa
+ *  7. teste_equivale_ao_table_scan
+ *  8. teste_nao_aplicavel
+ *  9. teste_erros
  */
-
 #include "../../modules/executor/scan/index_scan.c"
 
 #define MAX_IDS 64
 
 static int testes_total = 0;
+static int testes_passou = 0;
 static int testes_falhas = 0;
 
-#define VERIFICAR(cond, msg)                                              \
-    do {                                                                  \
-        testes_total++;                                                   \
-        if (!(cond)) {                                                    \
-            testes_falhas++;                                              \
-            printf("    FALHOU: %s (linha %d)\n", msg, __LINE__);         \
-        }                                                                 \
+/* Verboso por padrao: exibe cada verificacao com status [PASSOU] ou [FALHOU]. */
+#define VERIFICAR(cond, msg)                                                      \
+    do {                                                                          \
+        testes_total++;                                                           \
+        if (cond) {                                                               \
+            testes_passou++;                                                      \
+            printf("    [PASSOU] %s\n", (msg));                                   \
+        } else {                                                                  \
+            testes_falhas++;                                                      \
+            printf("    [FALHOU] %s (linha %d)\n", (msg), __LINE__);              \
+        }                                                                         \
     } while (0)
 
 /* ------------------------------------------------------------------ */
@@ -145,7 +152,7 @@ static void ordenar(int32_t *v, int n) {      /* o Table Scan nao garante a orde
 /* ------------------------------------------------------------------ */
 
 static void teste_busca_pontual(void) {
-    printf("[1] busca pontual: id = 30\n");
+    printf("\n[1] busca pontual: id = 30\n");
     int32_t ids[MAX_IDS]; int n; IndexScan scan;
     int32_t esperado[] = { 30 };
 
@@ -157,7 +164,7 @@ static void teste_busca_pontual(void) {
 }
 
 static void teste_conteudo_da_row(void) {
-    printf("[1b] a Row emitida traz as colunas corretas (id = 30 -> Caio)\n");
+    printf("\n[1b] a Row emitida traz as colunas corretas (id = 30 -> Caio)\n");
     static Comando cmd;
     Parser    parser;
     IndexScan scan;
@@ -177,7 +184,7 @@ static void teste_conteudo_da_row(void) {
 }
 
 static void teste_faixa_fechada(void) {
-    printf("[2] faixa fechada: id >= 30 AND id < 80\n");
+    printf("\n[2] faixa fechada: id >= 30 AND id < 80\n");
     int32_t ids[MAX_IDS]; int n; IndexScan scan;
     int32_t esperado[] = { 30, 40, 50, 60, 70 };
 
@@ -190,7 +197,7 @@ static void teste_faixa_fechada(void) {
 }
 
 static void teste_faixa_com_residual(void) {
-    printf("[3] faixa + condicao residual: id > 20 AND nome <> 'Eva'\n");
+    printf("\n[3] faixa + condicao residual: id > 20 AND nome <> 'Eva'\n");
     int32_t ids[MAX_IDS]; int n; IndexScan scan;
     int32_t esperado[] = { 25, 30, 40, 60, 70, 80, 90, 100 };   /* 50 = Eva sai */
 
@@ -202,7 +209,7 @@ static void teste_faixa_com_residual(void) {
 }
 
 static void teste_faixa_vazia(void) {
-    printf("[4] faixa vazia: id > 90 AND id < 20\n");
+    printf("\n[4] faixa vazia: id > 90 AND id < 20\n");
     int32_t ids[MAX_IDS]; int n; IndexScan scan;
 
     int r = executar("SELECT * FROM alunos WHERE id > 90 AND id < 20;", ids, &n, &scan);
@@ -213,7 +220,7 @@ static void teste_faixa_vazia(void) {
 }
 
 static void teste_limites_da_faixa(void) {
-    printf("[5] limites: id <= 15 e id > 100\n");
+    printf("\n[5] limites: id <= 15 e id > 100\n");
     int32_t ids[MAX_IDS]; int n; IndexScan scan;
     int32_t esperado[] = { 10, 15 };
 
@@ -225,7 +232,7 @@ static void teste_limites_da_faixa(void) {
 }
 
 static void teste_equivale_ao_table_scan(void) {
-    printf("[6] Index Scan == Table Scan + WHERE\n");
+    printf("\n[6] Index Scan == Table Scan + WHERE\n");
     const char *consultas[] = {
         "SELECT * FROM alunos WHERE id = 30;",
         "SELECT * FROM alunos WHERE id >= 20 AND id <= 70;",
@@ -243,14 +250,14 @@ static void teste_equivale_ao_table_scan(void) {
         int r2 = ids_via_table_scan(consultas[i], via_scan, &n2);
         ordenar(via_scan, n2);
 
-        printf("    %s\n", consultas[i]);
+        printf("  -- %s\n", consultas[i]);
         VERIFICAR(r1 == 0 && r2 == 0, "ambas as varreduras devem executar sem erro");
         VERIFICAR(ids_iguais(via_indice, n1, via_scan, n2), "mesmo conjunto de ids");
     }
 }
 
 static void teste_nao_aplicavel(void) {
-    printf("[7] sem predicado indexavel -> INDEX_SCAN_NAO_APLICAVEL\n");
+    printf("\n[7] sem predicado indexavel -> INDEX_SCAN_NAO_APLICAVEL\n");
     int32_t ids[MAX_IDS]; int n; IndexScan scan;
 
     VERIFICAR(executar("SELECT * FROM alunos WHERE id <> 30;", ids, &n, &scan)
@@ -262,7 +269,7 @@ static void teste_nao_aplicavel(void) {
 }
 
 static void teste_erros(void) {
-    printf("[8] erros\n");
+    printf("\n[8] erros\n");
     int32_t ids[MAX_IDS]; int n; IndexScan scan;
 
     VERIFICAR(executar("SELECT * FROM fantasma WHERE id = 1;", ids, &n, &scan) == -1,
@@ -279,6 +286,7 @@ static void teste_erros(void) {
 /* ------------------------------------------------------------------ */
 
 int main(void) {
+    printf("=== EXECUTANDO TESTES DO INDEX SCAN (MODO VERBOSO) ===\n");
     preparar_banco();
 
     teste_busca_pontual();
@@ -294,6 +302,9 @@ int main(void) {
     remove("alunos.dat");
     remove("idx_nome.idx");
 
-    printf("\n%d verificacao(oes), %d falha(s)\n", testes_total, testes_falhas);
+    printf("\n======================================================\n");
+    printf("Resumo: %d verificacao(oes) | %d passou(ram) | %d falha(s)\n",
+           testes_total, testes_passou, testes_falhas);
+    printf("======================================================\n");
     return testes_falhas == 0 ? 0 : 1;
 }

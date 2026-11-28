@@ -1,41 +1,49 @@
-/* ============================================================
- *                    TESTES DO FILTER
- * ============================================================
- *
- * Testa apenas as funcoes do Filter: filter_iniciar, filter_abrir,
- * filter_next e filter_fechar (alem do empilhamento Filter sobre Filter).
- *
- * O filho e' um operador SIMULADO (mock) em memoria: nao ha catalogo, disco,
+/* ========= TESTE FILTER ===================================================
+ * 
+ * Cobre a inicializacao, abertura, filtragem de tuplas com e sem predicado,
+ * tratamento de erros de avaliacao e do operador filho, fechamento/reabertura
+ * e encadeamento de filtros.
+ * 
+ * O filho é  um operador SIMULADO (mock) em memoria: nao ha catalogo, disco,
  * cache nem arvore B+. Assim os testes isolam o Filter e permitem forcar
  * falhas do filho (abrir/next) e contar quantas vezes ele foi aberto/fechado.
+ * ===========================================================================
  *
- * Compilacao (na mesma pasta de Filter.c):
- *   gcc -Wall -Wextra -o filter_test FilterTest.c && ./filter_test
+ * Testa as seguintes operacoes:
+ *  1.filter_iniciar
+ *  2.filter_abrir
+ *  3.filter_next
+ *  4.filter_fechar
+ *  5.operador_de_filter
  */
 
-/* TableScan.c e Row.c trazem um main() de demonstracao, desligado por esta macro. */
-#define TABLE_SCAN_SEM_MAIN
-
-/* PredicateEvaluator.c define um main() sem protecao: renomeamos so durante
-   o include para nao colidir com o main deste arquivo. */
-#define main predicate_evaluator_demo_main
 #include "../../modules/executor/filter/filter.c"
-#undef main
+
+#include <string.h>
 
 /* ------------------------------------------------------------------ */
 /* Mini framework de testes                                            */
 /* ------------------------------------------------------------------ */
 
 static int total_testes = 0;
+static int total_passou = 0;
 static int total_falhas = 0;
 
-#define CHECK(cond)                                                          \
-    do {                                                                     \
-        total_testes++;                                                      \
-        if (!(cond)) {                                                       \
-            total_falhas++;                                                  \
-            printf("    FALHOU (linha %d): %s\n", __LINE__, #cond);          \
-        }                                                                    \
+/* Verboso por padrao; use --quiet na linha de comando para modo silencioso. */
+static int saida_verbosa = 1;
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        total_testes++;                                                          \
+        if (cond) {                                                              \
+            total_passou++;                                                      \
+            if (saida_verbosa) {                                                 \
+                printf("  [CHECK] PASSOU (linha %3d): %s\n", __LINE__, #cond);   \
+            }                                                                    \
+        } else {                                                                 \
+            total_falhas++;                                                      \
+            printf("  [CHECK] FALHOU (linha %3d): %s\n", __LINE__, #cond);      \
+        }                                                                        \
     } while (0)
 
 /* ------------------------------------------------------------------ */
@@ -137,7 +145,7 @@ static int drenar(Filter *f, int32_t *ids, int *n)
 
 static void test_iniciar_validacao(void)
 {
-    printf("filter_iniciar: argumentos invalidos\n");
+    printf("\n==> filter_iniciar: argumentos invalidos\n");
     Mock m; Operador op; Avaliador av; Filter f;
     mock_iniciar(&m, &op);
     iniciar_avaliador(&av);
@@ -155,7 +163,7 @@ static void test_iniciar_validacao(void)
 
 static void test_uso_fora_de_ordem(void)
 {
-    printf("filter_abrir / filter_next: uso incorreto\n");
+    printf("\n==> filter_abrir / filter_next: uso incorreto\n");
     Mock m; Operador op; Avaliador av; Filter f; Row linha;
     mock_iniciar(&m, &op);
     iniciar_avaliador(&av);
@@ -171,7 +179,7 @@ static void test_uso_fora_de_ordem(void)
 
 static void test_sem_predicado(void)
 {
-    printf("predicado NULL: todas as tuplas passam\n");
+    printf("\n==> predicado NULL: todas as tuplas passam\n");
     Mock m; Operador op; Avaliador av; Filter f;
     int32_t ids[MOCK_MAX]; int n;
     mock_iniciar(&m, &op);
@@ -188,7 +196,7 @@ static void test_sem_predicado(void)
 
 static void test_filtra_e_conta(void)
 {
-    printf("filter_next: entrega so as tuplas que satisfazem o predicado\n");
+    printf("\n==> filter_next: entrega so as tuplas que satisfazem o predicado\n");
     Mock m; Operador op; Avaliador av; Filter f;
     int32_t ids[MOCK_MAX]; int n;
 
@@ -214,7 +222,7 @@ static void test_filtra_e_conta(void)
 
 static void test_nenhuma_satisfaz(void)
 {
-    printf("filter_next: nenhuma tupla satisfaz; fim e' estavel\n");
+    printf("\n==> filter_next: nenhuma tupla satisfaz; fim e estavel\n");
     Mock m; Operador op; Avaliador av; Filter f; Row linha;
 
     Expressao id    = expr_coluna("id");
@@ -234,7 +242,7 @@ static void test_nenhuma_satisfaz(void)
 
 static void test_erro_de_avaliacao(void)
 {
-    printf("filter_next: erro de avaliacao vira -1 (nunca 'falso')\n");
+    printf("\n==> filter_next: erro de avaliacao vira -1 (nunca e falso)\n");
     Mock m; Operador op; Avaliador av; Filter f; Row linha;
 
     Expressao idade = expr_coluna("idade");     /* coluna inexistente */
@@ -255,7 +263,7 @@ static void test_erro_de_avaliacao(void)
 
 static void test_falhas_do_filho(void)
 {
-    printf("falhas do operador filho\n");
+    printf("\n==> falhas do operador filho\n");
     Mock m; Operador op; Avaliador av; Filter f; Row linha;
 
     /* a) abrir do filho falha: Filter nao fica aberto e nao fecha o filho */
@@ -281,7 +289,7 @@ static void test_falhas_do_filho(void)
 
 static void test_fechar_e_reabrir(void)
 {
-    printf("filter_fechar: idempotente, fecha o filho e permite reabrir\n");
+    printf("\n==> filter_fechar: idempotente, fecha o filho e permite reabrir\n");
     Mock m; Operador op; Avaliador av; Filter f; Row linha;
     int32_t ids[MOCK_MAX]; int n;
 
@@ -293,7 +301,7 @@ static void test_fechar_e_reabrir(void)
 
     CHECK(filter_fechar(&f) == 0);
     CHECK(m.fechar_chamadas == 1);
-    CHECK(filter_fechar(&f) == 0);         /* segunda chamada e' segura */
+    CHECK(filter_fechar(&f) == 0);         /* segunda chamada é segura */
     CHECK(m.fechar_chamadas == 1);         /* e nao fecha o filho de novo */
     CHECK(filter_fechar(NULL) == -1);
 
@@ -306,7 +314,7 @@ static void test_fechar_e_reabrir(void)
 
 static void test_filter_sobre_filter(void)
 {
-    printf("Filter sobre Filter (operador_de_filter)\n");
+    printf("\n==> Filter sobre Filter (operador_de_filter)\n");
     Mock m; Operador op, interno_op; Avaliador av1, av2; Filter interno, externo;
     int32_t ids[MOCK_MAX]; int n;
 
@@ -332,8 +340,14 @@ static void test_filter_sobre_filter(void)
 
 /* ------------------------------------------------------------------ */
 
-int main(void)
+int main(int argc, char **argv)
 {
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--quiet") == 0 || strcmp(argv[i], "-q") == 0) {
+            saida_verbosa = 0;
+        }
+    }
+
     test_iniciar_validacao();
     test_uso_fora_de_ordem();
     test_sem_predicado();
@@ -344,6 +358,9 @@ int main(void)
     test_fechar_e_reabrir();
     test_filter_sobre_filter();
 
-    printf("\n%d verificacoes, %d falha(s)\n", total_testes, total_falhas);
+    printf("\n============================================================\n");
+    printf("Resumo: %d verificacoes | %d passou | %d falha(s)\n",
+           total_testes, total_passou, total_falhas);
+    printf("============================================================\n");
     return total_falhas == 0 ? 0 : 1;
 }

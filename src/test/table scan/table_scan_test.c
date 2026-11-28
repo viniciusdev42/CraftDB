@@ -1,31 +1,39 @@
-/* ============================================================
- *            TESTES DO TABLE SCAN (sem frameworks externos)
- * ============================================================
- * Compilar e executar (na mesma pasta de table_scan.c, row.c, ...):
- *     gcc -Wall -o test_table_scan TestTableScan.c && ./test_table_scan
+/* ========= TESTE TABLE_SCAN =============================================
+* 
+*   Cobre as operacoes de varredura sequencial de tabelas (table_scan.c),
+*   verificando ordenacao, tabelas vazias, liberacao de pin no cache e erros.
+   ===========================================================================
  *
- * Cobre apenas as operacoes de table_scan.c:
- *     table_scan_abrir / table_scan_next / table_scan_fechar
- * (row, catalog, parser/tokenizer, b_plus_tree, cache e page sao usados apenas como apoio:
- * o cenario e' montado com comandos SQL via Parser + Catalog.)
+ * Testa as seguintes operacoes:
+ *  1. table_scan_abrir
+ *  2. table_scan_next
+ *  3. table_scan_fechar
  */
-
-/* Evita os main() de row.c e de table_scan.c: este arquivo tem o seu proprio */
-#define main TABLE_SCAN_SEM_MAIN
 #include "../../modules/executor/scan/table_scan.c"
-#undef main
+
 /* ------------------------------------------------------------------ */
 /* Mini-framework de asserts                                           */
 /* ------------------------------------------------------------------ */
 
 static int testes_total = 0;
 static int testes_falhas = 0;
+static int modo_verboso = 1;
+
+static void iniciar_teste(const char *nome) {
+    if (modo_verboso) {
+        printf("\n=== %s ===\n", nome);
+    }
+}
 
 #define CHECK(cond, msg) do {                                            \
     testes_total++;                                                      \
-    if (!(cond)) {                                                       \
+    if (cond) {                                                          \
+        if (modo_verboso) {                                              \
+            printf("  [PASSOU] %s\n", msg);                              \
+        }                                                                \
+    } else {                                                             \
         testes_falhas++;                                                 \
-        printf("    [FALHA] %s (linha %d)\n", msg, __LINE__);            \
+        printf("  [FALHA]  %s (%s:%d)\n", msg, __FILE__, __LINE__);     \
     }                                                                    \
 } while (0)
 
@@ -81,7 +89,7 @@ static void inserir_alunos(const int32_t *ids, const char **nomes, int n) {
 /* 1) Entrega todas as tuplas, em ordem crescente de id, com os valores corretos
       (10 registros fora de ordem forcam varias folhas, pois MAX_CHAVES = 3). */
 static void teste_varredura_completa_e_ordenada(void) {
-    printf("teste_varredura_completa_e_ordenada\n");
+    iniciar_teste("teste_varredura_completa_e_ordenada");
     preparar();
 
     const int32_t ids[]   = { 50, 10, 80, 30, 70, 20, 60, 40, 90, 100 };
@@ -115,7 +123,7 @@ static void teste_varredura_completa_e_ordenada(void) {
 
 /* 2) Tabela com poucos registros (uma unica folha, com slots livres ignorados) */
 static void teste_uma_folha_com_slots_livres(void) {
-    printf("teste_uma_folha_com_slots_livres\n");
+    iniciar_teste("teste_uma_folha_com_slots_livres");
     preparar();
 
     const int32_t ids[]   = { 2, 1 };
@@ -141,7 +149,7 @@ static void teste_uma_folha_com_slots_livres(void) {
 
 /* 3) Tabela vazia: fim imediato */
 static void teste_tabela_vazia(void) {
-    printf("teste_tabela_vazia\n");
+    iniciar_teste("teste_tabela_vazia");
     preparar();
 
     TableScan scan;
@@ -156,7 +164,7 @@ static void teste_tabela_vazia(void) {
 
 /* 4) Depois do fim, next continua devolvendo 0 e nao deixa pin pendente */
 static void teste_next_apos_o_fim(void) {
-    printf("teste_next_apos_o_fim\n");
+    iniciar_teste("teste_next_apos_o_fim");
     preparar();
 
     const int32_t ids[]   = { 3, 1, 2 };
@@ -178,7 +186,7 @@ static void teste_next_apos_o_fim(void) {
 
 /* 5) Desistir no meio: o pin existe ate fechar, e fechar o libera */
 static void teste_fechar_no_meio_libera_pin(void) {
-    printf("teste_fechar_no_meio_libera_pin\n");
+    iniciar_teste("teste_fechar_no_meio_libera_pin");
     preparar();
 
     const int32_t ids[]   = { 50, 10, 80, 30, 70, 20 };
@@ -200,7 +208,7 @@ static void teste_fechar_no_meio_libera_pin(void) {
 
 /* 6) Erros de uso */
 static void teste_erros(void) {
-    printf("teste_erros\n");
+    iniciar_teste("teste_erros");
     preparar();
 
     TableScan scan;
@@ -225,7 +233,7 @@ static void teste_erros(void) {
 
 /* 7) Nome da tabela sem diferenciar maiusculas/minusculas (regra do Catalog) */
 static void teste_nome_da_tabela_case_insensitive(void) {
-    printf("teste_nome_da_tabela_case_insensitive\n");
+    iniciar_teste("teste_nome_da_tabela_case_insensitive");
     preparar();
     sql("INSERT INTO alunos VALUES (1, 'Ana');");
 
@@ -242,7 +250,7 @@ static void teste_nome_da_tabela_case_insensitive(void) {
 /* 8) Varreduras em sequencia sobre tabelas diferentes (cada uma no seu arquivo),
       incluindo coluna INT no lugar de CHAR */
 static void teste_duas_tabelas_em_sequencia(void) {
-    printf("teste_duas_tabelas_em_sequencia\n");
+    iniciar_teste("teste_duas_tabelas_em_sequencia");
     preparar();
     sql("INSERT INTO alunos VALUES (2, 'Bia');");
     sql("INSERT INTO alunos VALUES (1, 'Ana');");
@@ -274,7 +282,13 @@ static void teste_duas_tabelas_em_sequencia(void) {
     limpar();
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-q") == 0 || strcmp(argv[i], "--quiet") == 0) {
+            modo_verboso = 0;
+        }
+    }
+
     teste_varredura_completa_e_ordenada();
     teste_uma_folha_com_slots_livres();
     teste_tabela_vazia();
@@ -284,6 +298,7 @@ int main(void) {
     teste_nome_da_tabela_case_insensitive();
     teste_duas_tabelas_em_sequencia();
 
-    printf("\n%d verificacoes, %d falha(s)\n", testes_total, testes_falhas);
+    printf("\n------------------------------------------------------------\n");
+    printf("Resumo: %d verificacoes, %d falha(s)\n", testes_total, testes_falhas);
     return testes_falhas == 0 ? 0 : 1;
 }

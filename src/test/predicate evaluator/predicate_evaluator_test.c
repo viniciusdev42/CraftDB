@@ -1,27 +1,40 @@
-/* ============================================================
- *            TESTES DO PREDICATE EVALUATOR
+/* ========= TESTE PREDICATE_EVALUATOR ========================
+ * 
+ *  Valida a avaliacao de predicados, operadores logicos,
+ *  curto-circuito, tratamento de erros, limite de profundidade
+ *   e filtragem de linhas em clausulas WHERE.
  * ============================================================
- *
- * Compilar (parser.c, row.c, expression_evaluator.c e predicate_evaluator.c
- * devem estar acessiveis no include path / mesmo diretorio):
- *
- *   gcc -Wall -o test_pred test_predicate_evaluator.c && ./test_pred
- *
- * O predicate_evaluator.c define um main() de demonstracao. Para nao conflitar
- * com o main() deste arquivo, ele e' renomeado durante o #include.
+ * Testa as seguintes operacoes:
+ *  1.iniciar_avaliador
+ *  2.avaliar_predicado
+ *  3.linha_permanece
+ *  4.linha_permanece_where
  */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "../../modules/executor/evaluator/predicate_evaluator.c"
 
-static int total  = 0;
-static int falhas = 0;
+static int total        = 0;
+static int falhas       = 0;
+static int apenas_falhas = 0;
 
-#define CHECK(cond)                                                        \
-    do {                                                                   \
-        total++;                                                           \
-        if (!(cond)) {                                                     \
-            falhas++;                                                      \
-            printf("  FALHOU (linha %d): %s\n", __LINE__, #cond);          \
-        }                                                                  \
+static void imprimir_secao(const char *nome)
+{
+    printf("\n=== %s ===\n", nome);
+}
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        total++;                                                                 \
+        if ((cond)) {                                                            \
+            if (!apenas_falhas) {                                                \
+                printf("  [CHECK] %-48s -> PASSOU\n", #cond);                    \
+            }                                                                    \
+        } else {                                                                 \
+            falhas++;                                                            \
+            printf("  [CHECK] %-48s -> FALHOU (linha %d)\n", #cond, __LINE__);   \
+        }                                                                        \
     } while (0)
 
 /* ------------------------------------------------------------------ */
@@ -83,7 +96,7 @@ static void teste_comparacao(const Row *row)
     Expressao caio = expr_literal(valor_char("Caio"));
     Expressao dora = expr_literal(valor_char("Dora"));
 
-    printf("teste_comparacao\n");
+    imprimir_secao("teste_comparacao");
 
     Predicado eq = pred_comparacao(TOKEN_IGUAL,       &id, &n30);
     Predicado ne = pred_comparacao(TOKEN_DIFERENTE,   &id, &n30);
@@ -116,7 +129,7 @@ static void teste_constante_e_logicos(const Row *row)
     Expressao n10  = expr_literal(valor_int(10));
     Expressao n30  = expr_literal(valor_int(30));
 
-    printf("teste_constante_e_logicos\n");
+    imprimir_secao("teste_constante_e_logicos");
 
     Predicado V = pred_constante(1);
     Predicado F = pred_constante(0);
@@ -156,7 +169,7 @@ static void teste_curto_circuito(const Row *row)
     Expressao n10   = expr_literal(valor_int(10));
     Expressao n30   = expr_literal(valor_int(30));
 
-    printf("teste_curto_circuito\n");
+    imprimir_secao("teste_curto_circuito");
 
     Predicado ge30  = pred_comparacao(TOKEN_MAIOR_IGUAL, &id,    &n30);   /* verdadeiro */
     Predicado lt10  = pred_comparacao(TOKEN_MENOR,       &id,    &n10);   /* falso      */
@@ -185,7 +198,7 @@ static void teste_erros(const Row *row)
     Expressao n10  = expr_literal(valor_int(10));
     Expressao n30  = expr_literal(valor_int(30));
 
-    printf("teste_erros\n");
+    imprimir_secao("teste_erros");
 
     /* tipos incompativeis (CHAR x INT) */
     Predicado tipos = pred_comparacao(TOKEN_IGUAL, &nome, &n10);
@@ -231,7 +244,7 @@ static void teste_profundidade(const Row *row)
     Predicado cadeia[MAX_PROFUNDIDADE_PREDICADO + 10];
     int       n = (int)(sizeof cadeia / sizeof cadeia[0]);
 
-    printf("teste_profundidade\n");
+    imprimir_secao("teste_profundidade");
 
     /* NOT(NOT(NOT(... TRUE))) com mais niveis que o limite */
     cadeia[0] = pred_constante(1);
@@ -249,7 +262,7 @@ static void teste_linha_permanece(const Row *row)
     Expressao id  = expr_coluna("id");
     Expressao n10 = expr_literal(valor_int(10));
 
-    printf("teste_linha_permanece\n");
+    imprimir_secao("teste_linha_permanece");
 
     /* sem predicado: a linha sempre permanece */
     iniciar_avaliador(&av);
@@ -268,7 +281,7 @@ static void teste_linha_permanece(const Row *row)
 
 static void teste_where(const Row *row)
 {
-    printf("teste_where\n");
+    imprimir_secao("teste_where");
 
     CHECK(where(row, "SELECT * FROM alunos;") == 1);                                   /* sem WHERE */
     CHECK(where(row, "SELECT * FROM alunos WHERE id = 30;") == 1);
@@ -290,9 +303,13 @@ static void teste_where(const Row *row)
 
 /* ------------------------------------------------------------------ */
 
-int main(void)
+int main(int argc, char **argv)
 {
     Row row;
+
+    if (argc > 1 && strcmp(argv[1], "-q") == 0) {
+        apenas_falhas = 1;
+    }
 
     memset(&row, 0, sizeof row);
     strcpy(row.tabela, "alunos");
@@ -307,6 +324,12 @@ int main(void)
     teste_linha_permanece(&row);
     teste_where(&row);
 
-    printf("\n%d verificacoes, %d falha(s)\n", total, falhas);
+    int passaram = total - falhas;
+    double taxa = total > 0 ? (100.0 * passaram) / total : 100.0;
+
+    printf("\n============================================================\n");
+    printf("RESUMO: %d verificacoes, %d passaram, %d falha(s) (%.1f%%)\n",
+           total, passaram, falhas, taxa);
+    printf("============================================================\n");
     return falhas == 0 ? 0 : 1;
 }

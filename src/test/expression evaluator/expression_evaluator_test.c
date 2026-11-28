@@ -1,27 +1,45 @@
-/* ============================================================
- *            TESTES DO EXPRESSION EVALUATOR
- * ============================================================
- * Compile e execute:
- *   gcc -Wall -Wextra TestExpressionEvaluator.c -o test_evaluator
- *   ./test_evaluator
+/* ========= TESTE EXPRESSION_EVALUATOR =========================
+ * 
+ * Valida construtores de Value, construcao de expressoes literais,
+ * colunas e comparacoes, avaliacao de expressoes e clausulas WHERE,
+ * alem de cenarios de erro de tipo, coluna inexistente e argumentos.
+ * =================================================================
  *
- * Testa apenas as funcoes do ExpressionEvaluator. O Parser e' usado
- * somente para montar o Comando que avaliar_where recebe.
+ * Testa as seguintes operacoes:
+ *  1. valor_int
+ *  2. valor_char
+ *  3. valor_bool
+ *  4. nome_tipo_valor
+ *  5. iniciar_avaliador
+ *  6. expr_literal
+ *  7. expr_coluna
+ *  8. expr_comparacao
+ *  9. avaliar_expressao
+ * 10. avaliar_where
  */
-
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "../../modules/executor/evaluator/expression_evaluator.c"
 
 static int total = 0;
 static int falhas = 0;
+static int mostrar_passou = 1; /* 1 = exibe PASSOU em cada CHECK; 0 = exibe apenas FALHOU */
 
-#define CHECK(cond)                                                      \
-    do {                                                                 \
-        total++;                                                         \
-        if (!(cond)) {                                                   \
-            falhas++;                                                    \
-            printf("  FALHOU (linha %d): %s\n", __LINE__, #cond);        \
-        }                                                                \
+#define CHECK(cond)                                                               \
+    do {                                                                          \
+        total++;                                                                  \
+        if (cond) {                                                               \
+            if (mostrar_passou) {                                                 \
+                printf("  [PASSOU] #%02d  %s\n", total, #cond);                  \
+            }                                                                     \
+        } else {                                                                  \
+            falhas++;                                                             \
+            printf("  [FALHOU] #%02d  %s (linha %d)\n", total, #cond, __LINE__); \
+        }                                                                         \
     } while (0)
+
+#define SECAO(titulo) printf("\n=== %s ===\n", (titulo))
 
 /* Row montada na mao: alunos(id INT = 30, nome CHAR = "Caio") */
 static void montar_row(Row *row)
@@ -63,20 +81,20 @@ static int where(const Row *row, const char *sql)
 
 static void test_construtores_de_value(void)
 {
-    printf("construtores de Value\n");
+    SECAO("construtores de Value");
     Value i = valor_int(42);
     Value c = valor_char("abc");
     Value b = valor_bool(7);
 
     CHECK(i.tipo == VALOR_INT  && i.inteiro == 42);
     CHECK(c.tipo == VALOR_CHAR && strcmp(c.texto, "abc") == 0);
-    CHECK(b.tipo == VALOR_BOOL && b.booleano == 1);   /* normaliza para 0/1 */
+    CHECK(b.tipo == VALOR_BOOL && b.booleano == 1); /* normaliza para 0/1 */
     CHECK(strcmp(nome_tipo_valor(VALOR_INT), "INT") == 0);
 }
 
 static void test_literal_e_coluna(void)
 {
-    printf("literal e coluna\n");
+    SECAO("literal e coluna");
     Row row; montar_row(&row);
     Avaliador av; iniciar_avaliador(&av);
     Value v;
@@ -85,7 +103,7 @@ static void test_literal_e_coluna(void)
     CHECK(avaliar_expressao(&av, &lit, &row, &v) == 0);
     CHECK(v.tipo == VALOR_INT && v.inteiro == 10);
 
-    Expressao col_id = expr_coluna("ID");   /* sem diferenciar maiusculas */
+    Expressao col_id = expr_coluna("ID"); /* sem diferenciar maiusculas */
     CHECK(avaliar_expressao(&av, &col_id, &row, &v) == 0);
     CHECK(v.tipo == VALOR_INT && v.inteiro == 30);
 
@@ -96,7 +114,7 @@ static void test_literal_e_coluna(void)
 
 static void test_erros_de_coluna(void)
 {
-    printf("erros de coluna\n");
+    SECAO("erros de coluna");
     Row row; montar_row(&row);
     Avaliador av; iniciar_avaliador(&av);
     Value v;
@@ -105,12 +123,12 @@ static void test_erros_de_coluna(void)
     CHECK(avaliar_expressao(&av, &inexistente, &row, &v) == -1);
     CHECK(strstr(av.mensagem, "idade") != NULL);
 
-    CHECK(avaliar_expressao(&av, &inexistente, NULL, &v) == -1);   /* sem Row */
+    CHECK(avaliar_expressao(&av, &inexistente, NULL, &v) == -1); /* sem Row */
 }
 
 static void test_comparacao_int(void)
 {
-    printf("comparacao INT\n");
+    SECAO("comparacao INT");
     Row row; montar_row(&row);
     Avaliador av; iniciar_avaliador(&av);
     Value v;
@@ -138,15 +156,15 @@ static void test_comparacao_int(void)
 
 static void test_comparacao_char(void)
 {
-    printf("comparacao CHAR\n");
+    SECAO("comparacao CHAR");
     Row row; montar_row(&row);
     Avaliador av; iniciar_avaliador(&av);
     Value v;
 
-    Expressao col  = expr_coluna("nome");
-    Expressao caio = expr_literal(valor_char("Caio"));
+    Expressao col   = expr_coluna("nome");
+    Expressao caio  = expr_literal(valor_char("Caio"));
     Expressao minus = expr_literal(valor_char("caio"));
-    Expressao dora = expr_literal(valor_char("Dora"));
+    Expressao dora  = expr_literal(valor_char("Dora"));
 
     Expressao igual = expr_comparacao(TOKEN_IGUAL, &col, &caio);
     CHECK(avaliar_expressao(&av, &igual, &row, &v) == 0 && v.booleano == 1);
@@ -154,13 +172,13 @@ static void test_comparacao_char(void)
     Expressao sensivel = expr_comparacao(TOKEN_IGUAL, &col, &minus);
     CHECK(avaliar_expressao(&av, &sensivel, &row, &v) == 0 && v.booleano == 0);
 
-    Expressao menor = expr_comparacao(TOKEN_MENOR, &col, &dora);   /* "Caio" < "Dora" */
+    Expressao menor = expr_comparacao(TOKEN_MENOR, &col, &dora); /* "Caio" < "Dora" */
     CHECK(avaliar_expressao(&av, &menor, &row, &v) == 0 && v.booleano == 1);
 }
 
 static void test_erro_de_tipo(void)
 {
-    printf("erro de tipo\n");
+    SECAO("erro de tipo");
     Row row; montar_row(&row);
     Avaliador av; iniciar_avaliador(&av);
     Value v;
@@ -175,7 +193,7 @@ static void test_erro_de_tipo(void)
 
 static void test_argumentos_invalidos(void)
 {
-    printf("argumentos invalidos\n");
+    SECAO("argumentos invalidos");
     Avaliador av; iniciar_avaliador(&av);
     Value v;
     Expressao lit = expr_literal(valor_int(1));
@@ -188,19 +206,23 @@ static void test_argumentos_invalidos(void)
 
 static void test_avaliar_where(void)
 {
-    printf("avaliar_where\n");
+    SECAO("avaliar_where");
     Row row; montar_row(&row);
 
-    CHECK(where(&row, "SELECT * FROM alunos;") == 1);                                 /* sem WHERE */
+    CHECK(where(&row, "SELECT * FROM alunos;") == 1); /* sem WHERE */
     CHECK(where(&row, "SELECT * FROM alunos WHERE id = 30;") == 1);
     CHECK(where(&row, "SELECT * FROM alunos WHERE id > 30;") == 0);
     CHECK(where(&row, "SELECT * FROM alunos WHERE id >= 10 AND nome = 'Caio';") == 1);
     CHECK(where(&row, "SELECT * FROM alunos WHERE id >= 10 AND nome = 'Ana';") == 0);
-    CHECK(where(&row, "SELECT * FROM alunos WHERE id = 'abc';") == -1);               /* erro de tipo */
+    CHECK(where(&row, "SELECT * FROM alunos WHERE id = 'abc';") == -1); /* erro de tipo */
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc > 1 && (strcmp(argv[1], "-q") == 0 || strcmp(argv[1], "--quiet") == 0)) {
+        mostrar_passou = 0;
+    }
+
     test_construtores_de_value();
     test_literal_e_coluna();
     test_erros_de_coluna();
@@ -210,6 +232,8 @@ int main(void)
     test_argumentos_invalidos();
     test_avaliar_where();
 
-    printf("\n%d verificacoes, %d falha(s)\n", total, falhas);
+    printf("\n--------------------------------------------------\n");
+    printf("Resumo: %d verificacoes | %d passaram | %d falha(s)\n",
+           total, total - falhas, falhas);
     return falhas == 0 ? 0 : 1;
 }

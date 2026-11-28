@@ -23,17 +23,20 @@ static int falhas       = 0;
 #define CHECK(cond)                                                          \
     do {                                                                     \
         total_checks++;                                                      \
-        if (!(cond)) {                                                       \
+        if (cond) {                                                          \
+            printf("  [PASSOU] %s (linha %d)\n", #cond, __LINE__);           \
+        } else {                                                             \
             falhas++;                                                        \
-            printf("    [FALHA] %s (linha %d)\n", #cond, __LINE__);          \
+            printf("  [FALHA]  %s (linha %d)\n", #cond, __LINE__);           \
         }                                                                    \
     } while (0)
 
 #define RUN(teste)                                                           \
     do {                                                                     \
         int antes = falhas;                                                  \
+        printf("\n--- Executando: %s ---\n", #teste);                        \
         teste();                                                             \
-        printf("[%s] %s\n", falhas == antes ? " OK " : "FAIL", #teste);      \
+        printf("[%s] %s\n", falhas == antes ? "PASSOU" : "FALHOU", #teste); \
     } while (0)
 
 /* ------------------------------------------------------------------ */
@@ -280,6 +283,10 @@ int main(void) {
         return 1;
     }
 
+    printf("============================================================\n");
+    printf("INICIANDO SUITE DE TESTES: QUERY RESULT\n");
+    printf("============================================================\n");
+
     RUN(teste_iniciar_com_projecao);
     RUN(teste_iniciar_select_all);
     RUN(teste_iniciar_invalido);
@@ -294,6 +301,10 @@ int main(void) {
     RUN(teste_executar_invalido);
 
     remove("alunos.dat");
-    printf("\n%d verificacao(oes), %d falha(s).\n", total_checks, falhas);
+
+    printf("\n============================================================\n");
+    printf("RESUMO: %d verificacao(oes), %d passou(ram), %d falha(s).\n",
+           total_checks, total_checks - falhas, falhas);
+    printf("============================================================\n");
     return falhas == 0 ? 0 : 1;
 }

@@ -1,6 +1,30 @@
+/* ========= TESTE ROW.C ============================================
+* 
+*  Cobre inicializacao de Row, consulta de esquema, leitura e escrita
+*  de campos (por indice e nome) e conversao entre Row e Registro.
+* ===================================================================
+*
+- Testa as seguinte operações:
+-  1.row_iniciar
+-  2.row_posicao_da_coluna
+-  3.row_tipo_da_coluna
+-  4.row_definir_int_por_nome
+-  5.row_definir_char_por_nome
+-  6.row_obter_int_por_nome
+-  7.row_obter_char_por_nome
+-  8.row_definir_int
+-  9.row_definir_char
+-  10.row_obter_int
+-  11.row_obter_char
+-  12.row_para_registro
+-  13.row_de_registro
+*/
+
 #include "../../modules/executor/row/row.c"
 
 #include <assert.h>
+#include <stdio.h>
+#include <string.h>
 
 static TabelaCat criar_tabela_teste(void) {
     Catalogo catalogo;
@@ -22,6 +46,8 @@ static TabelaCat criar_tabela_teste(void) {
 }
 
 static void testar_criacao_e_consulta_de_esquema(void) {
+    puts("\n[1/3] Esquema e inicializacao");
+
     TabelaCat tabela = criar_tabela_teste();
     Row row = {0};
     TipoToken tipo = TOKEN_ERRO;
@@ -39,13 +65,18 @@ static void testar_criacao_e_consulta_de_esquema(void) {
     assert(row_tipo_da_coluna(&row, 1, &tipo) == 0);
     assert(tipo == TOKEN_CHAR);
 
+    puts("  - Casos negativos esperados (erros abaixo sao intencionais):");
     assert(row_tipo_da_coluna(&row, 2, &tipo) == -1);
     assert(row_tipo_da_coluna(&row, 0, NULL) == -1);
     assert(row_iniciar(NULL, &tabela) == -1);
     assert(row_iniciar(&row, NULL) == -1);
+
+    puts("  [OK] Esquema e inicializacao");
 }
 
 static void testar_leitura_e_escrita(void) {
+    puts("\n[2/3] Leitura e escrita");
+
     TabelaCat tabela = criar_tabela_teste();
     Row row;
     int32_t id = -1;
@@ -67,6 +98,7 @@ static void testar_leitura_e_escrita(void) {
     assert(strcmp(row_obter_char(&row, 1), "Bia") == 0);
 
     /* Tipos, posicoes, nomes e limites invalidos. */
+    puts("  - Casos negativos esperados (erros abaixo sao intencionais):");
     assert(row_definir_int(&row, 1, 10) == -1);
     assert(row_definir_char(&row, 0, "x") == -1);
     assert(row_definir_char(&row, 1, "longo") == -1);
@@ -79,9 +111,13 @@ static void testar_leitura_e_escrita(void) {
     assert(row_obter_char_por_nome(&row, "ausente") == NULL);
     assert(row_definir_int_por_nome(&row, "ausente", 1) == -1);
     assert(row_definir_char_por_nome(&row, "ausente", "x") == -1);
+
+    puts("  [OK] Leitura e escrita");
 }
 
 static void testar_conversao_row_registro(void) {
+    puts("\n[3/3] Conversao Row <-> Registro");
+
     TabelaCat tabela = criar_tabela_teste();
     Row original, reconstruida;
     Registro registro = {0};
@@ -99,16 +135,22 @@ static void testar_conversao_row_registro(void) {
     assert(id == 123);
     assert(strcmp(row_obter_char(&reconstruida, 1), "Leo") == 0);
 
+    puts("  - Casos negativos esperados (erros abaixo sao intencionais):");
     assert(row_para_registro(NULL, &registro) == -1);
     assert(row_para_registro(&original, NULL) == -1);
     assert(row_de_registro(&reconstruida, &tabela, NULL) == -1);
+
+    puts("  [OK] Conversao Row <-> Registro");
 }
 
 int main(void) {
+    puts("=== Suite de testes: Row ===");
+
     testar_criacao_e_consulta_de_esquema();
     testar_leitura_e_escrita();
     testar_conversao_row_registro();
 
-    puts("Todos os testes de Row passaram.");
+    puts("\n==================================");
+    puts("SUCESSO: Todos os testes de Row passaram.");
     return 0;
 }
