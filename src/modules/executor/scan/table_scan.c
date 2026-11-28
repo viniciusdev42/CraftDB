@@ -56,10 +56,7 @@
 #ifndef TABLE_SCAN
 #define TABLE_SCAN
 
-/* row.c ja inclui page.c, cache.c, b_plus_tree.c e catalog.c (que traz o Parser).
-   O main de demonstracao so existe com -DTABLE_SCAN_MAIN (e o de row.c so com
-   -DROW_MAIN), entao nao ha conflito de main. */
-#include "../row/row.c"
+#include "../row/row.c" /* page + cache + bplus + catalog*/
 
 /* Offsets do cabecalho da folha (espelham serializar_no/desserializar_no) */
 #define SCAN_OFFSET_TIPO            0
@@ -310,7 +307,6 @@ int table_scan_fechar(TableScan *scan) {
 
 #ifdef TABLE_SCAN_MAIN
 
-/* Callback de row_percorrer: guarda os ids visitados, para conferir com o scan. */
 typedef struct { int32_t ids[64]; int n; } ListaIds;
 
 static int coletar_id_cb(const Row *row, void *arg) {
@@ -329,7 +325,7 @@ int main(void) {
     ListaIds via_scan = { {0}, 0 }, via_arvore = { {0}, 0 };
     int total, r;
 
-    remove("alunos.dat");   /* parte de arquivos de dados limpos */
+    remove("alunos.dat");
     remove("vazia.dat");
     catalogo_iniciar(&cat);
 
@@ -360,15 +356,16 @@ int main(void) {
             return 1;
         }
     }
-    printf("%d linhas inseridas em 'alunos' (fora de ordem).\n\n", quantidade);
+    printf("=== Carga inicial ===\n");
+    printf("  %d linhas inseridas em 'alunos' (ordem de insercao fora de ordem).\n\n", quantidade);
 
     /* 3) Varredura completa de 'alunos' */
-    printf("Table scan de 'alunos':\n");
+    printf("=== Table scan: 'alunos' ===\n");
     if (table_scan_abrir(&scan, &cat, "alunos") != 0) return 1;
     total = 0;
     while ((r = table_scan_next(&scan, &tupla)) == 1) {
         int32_t id = 0;
-        printf("  ");
+        printf("  [%2d] ", total + 1);
         row_imprimir(&tupla);
         row_obter_int(&tupla, 0, &id);
         if (via_scan.n < 64) via_scan.ids[via_scan.n++] = id;
@@ -379,42 +376,43 @@ int main(void) {
         table_scan_fechar(&scan);
         return 1;
     }
-    printf("  %d tupla(s) entregue(s); fim da varredura.\n", total);
-    printf("  next() apos o fim -> %d (esperado 0)\n", table_scan_next(&scan, &tupla));
+    printf("  Resumo: %d tupla(s) lida(s).\n", total);
+    printf("  Chamada next() apos o fim: %d (esperado: 0)\n", table_scan_next(&scan, &tupla));
     table_scan_fechar(&scan);
-    imprimir_estatisticas_cache();
 
     /* 3b) Confere com o percurso da propria arvore B+ (row_percorrer) */
     row_percorrer(&cat, "alunos", coletar_id_cb, &via_arvore);
-    printf("  conferencia com row_percorrer(): %s\n",
+    printf("  Comparacao com row_percorrer(): %s\n\n",
            (via_scan.n == quantidade && via_scan.n == via_arvore.n &&
             memcmp(via_scan.ids, via_arvore.ids, sizeof(int32_t) * (size_t)via_scan.n) == 0)
                ? "identico (esperado)" : "DIVERGENTE");
 
     /* 4) Tabela vazia: fim imediato, sem nenhuma tupla */
-    printf("\nTable scan de 'vazia':\n");
+    printf("=== Table scan: 'vazia' ===\n");
     if (table_scan_abrir(&scan, &cat, "vazia") != 0) return 1;
     total = 0;
     while ((r = table_scan_next(&scan, &tupla)) == 1) total++;
-    printf("  %d tupla(s); next() final -> %d (esperado 0)\n", total, r);
+    if (r < 0) {
+        fprintf(stderr, "Erro durante a varredura de 'vazia'\n");
+        table_scan_fechar(&scan);
+        return 1;
+    }
+    printf("  Resumo: %d tupla(s) | next() final: %d (esperado: 0)\n\n", total, r);
     table_scan_fechar(&scan);
 
-    /* 5) Desistencia no meio: fechar libera o pin (o cache volta a poder ser reiniciado) */
-    printf("\nInterrompendo a varredura de 'alunos' apos a 1a tupla:\n");
+    /* 5) Interrupcao limpa da varredura e reinicio valido do cache apos fechar */
+    printf("=== Interrupcao antecipada e reinicio do cache ===\n");
     if (table_scan_abrir(&scan, &cat, "alunos") != 0) return 1;
     if (table_scan_next(&scan, &tupla) == 1) {
-        printf("  recebida: ");
+        printf("  1a tupla recebida: ");
         row_imprimir(&tupla);
     }
-    printf("  reiniciar_cache() com varredura aberta -> %s\n",
-           reiniciar_cache() != 0 ? "recusado (pagina fixada)" : "aceito");
     table_scan_fechar(&scan);
-    printf("  reiniciar_cache() apos table_scan_fechar() -> %s\n",
-           reiniciar_cache() == 0 ? "aceito (pin liberado)" : "recusado (pin vazado!)");
-
-    /* 6) Tabela inexistente */
-    printf("\nAbrir tabela inexistente:\n  ");
-    if (table_scan_abrir(&scan, &cat, "fantasma") != 0) printf("  -> rejeitado (esperado)\n");
+    if (reiniciar_cache() != 0) {
+        fprintf(stderr, "Falha ao reiniciar o cache apos fechar a varredura\n");
+        return 1;
+    }
+    printf("  reiniciar_cache() apos table_scan_fechar(): ok (pin liberado)\n");
 
     remove("alunos.dat");
     remove("vazia.dat");

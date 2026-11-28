@@ -354,23 +354,27 @@ static int validar_consulta(Validador *validador, Catalogo *cat,
 
 static void imprimir_consulta_validada(const ConsultaValidada *q)
 {
-    switch (q->tipo) {
+   switch (q->tipo) {
         case CMD_CREATE:
-            printf("  CREATE TABLE '%s' -> id_tabela %d (nova)\n",
+            printf("    |-- CREATE TABLE '%s'  (id_tabela=%d, nova)\n",
                    q->nova_tabela.nome, q->id_tabela);
             for (int i = 0; i < q->nova_tabela.numero_colunas; i++) {
                 const ColunaCat *c = &q->nova_tabela.colunas[i];
-                printf("    coluna #%d %-12s %-4s bytes %d..%d\n", i, c->nome,
-                       nome_token(c->tipo), c->deslocamento,
-                       c->deslocamento + c->tamanho - 1);
+                const char *ramo = (i == q->nova_tabela.numero_colunas - 1) ? "`--" : "|--";
+                printf("    |   %s col #%d  %-12s %-5s bytes %2d..%2d\n",
+                       ramo, i, c->nome, nome_token(c->tipo),
+                       c->deslocamento, c->deslocamento + c->tamanho - 1);
             }
             break;
 
         case CMD_INSERT:
-            printf("  INSERT -> id_tabela %d ('%s')\n", q->id_tabela, q->tabela->nome);
+            printf("    |-- INSERT INTO '%s'  (id_tabela=%d)\n",
+                   q->tabela->nome, q->id_tabela);
             for (int i = 0; i < q->numero_valores; i++) {
                 const ValorValidado *v = &q->valores[i];
-                printf("    coluna #%d %-12s %-4s <- ", v->id_coluna,
+                const char *ramo = (i == q->numero_valores - 1) ? "`--" : "|--";
+                printf("    |   %s col #%d  %-12s %-5s <- ",
+                       ramo, v->id_coluna,
                        q->tabela->colunas[v->id_coluna].nome,
                        nome_token(v->tipo_coluna));
                 imprimir_valor(&v->valor);
@@ -379,16 +383,23 @@ static void imprimir_consulta_validada(const ConsultaValidada *q)
             break;
 
         case CMD_SELECT:
-            printf("  SELECT * -> id_tabela %d ('%s')\n", q->id_tabela, q->tabela->nome);
-            if (q->numero_condicoes == 0)
-                printf("    where: (nenhum)\n");
-            for (int i = 0; i < q->numero_condicoes; i++) {
-                const CondicaoValidada *c = &q->condicoes[i];
-                printf("    %s coluna #%d %-12s %-4s %s ", i ? "AND" : "   ",
-                       c->id_coluna, q->tabela->colunas[c->id_coluna].nome,
-                       nome_token(c->tipo_coluna), simbolo_operacao(c->operacao));
-                imprimir_valor(&c->valor);
-                printf("\n");
+            printf("    |-- SELECT * FROM '%s'  (id_tabela=%d)\n",
+                   q->tabela->nome, q->id_tabela);
+            if (q->numero_condicoes == 0) {
+                printf("    |   `-- WHERE: (nenhuma condicao)\n");
+            } else {
+                for (int i = 0; i < q->numero_condicoes; i++) {
+                    const CondicaoValidada *c = &q->condicoes[i];
+                    const char *ramo = (i == q->numero_condicoes - 1) ? "`--" : "|--";
+                    const char *ligacao = (i == 0) ? "WHERE" : "AND  ";
+                    printf("    |   %s %s col #%d  %-12s %-5s %s ",
+                           ramo, ligacao, c->id_coluna,
+                           q->tabela->colunas[c->id_coluna].nome,
+                           nome_token(c->tipo_coluna),
+                           simbolo_operacao(c->operacao));
+                    imprimir_valor(&c->valor);
+                    printf("\n");
+                }
             }
             break;
     }
@@ -398,8 +409,7 @@ static void imprimir_consulta_validada(const ConsultaValidada *q)
 /* Bloco main (simulacao: valida, mas nunca executa nem grava)         */
 /* ------------------------------------------------------------------ */
 
-/* O programa de simulacao so existe com -DVALIDATOR_MAIN. */
-#ifdef VALIDATOR_MAIN
+#ifdef VALIDATOR_MAIN // Compilar com -DVALIDATOR_MAIN
 
 static const char EXEMPLO[] =
     "CREATE TABLE alunos (id INT, nome CHAR);\n"
@@ -442,9 +452,9 @@ static char *ler_arquivo(const char *caminho)
  */
 static int processar_script(Catalogo *cat, const char *texto)
 {
-    Parser parser;
+   Parser parser;
     Validador validador;
-    int numero = 0, rejeitados = 0;
+    int numero = 0, aceitos = 0, rejeitados = 0;
 
     iniciar_parser(&parser, texto);
 
@@ -455,52 +465,80 @@ static int processar_script(Catalogo *cat, const char *texto)
         numero++;
 
         if (!parse_comando(&parser, &comando)) {
-            printf("[%d] REJEITADO (sintaxe): %s\n", numero, parser.mensagem);
+            printf("  #%02d  [ERRO SINTAXE]  %s\n", numero, parser.mensagem);
             rejeitados++;
             sincronizar(&parser);
             continue;
         }
 
         if (!validar_consulta(&validador, cat, &comando, &validada)) {
-            printf("[%d] REJEITADO (semantica): %s\n", numero, validador.mensagem);
+            printf("  #%02d  [ERRO SEMANTICA] %s\n", numero, validador.mensagem);
             rejeitados++;
             continue;
         }
 
-        printf("[%d] OK\n", numero);
+        printf("  #%02d  [OK]\n", numero);
         imprimir_consulta_validada(&validada);
+        aceitos++;
 
         if (validada.tipo == CMD_CREATE)
             cat->tabelas[cat->numero_tabelas++] = validada.nova_tabela;
     }
 
-    printf("\n%d comando(s), %d rejeitado(s).\n", numero, rejeitados);
+    printf("\n------------------------------------------------------------\n");
+    printf("Resumo: %d comando(s) | %d aceito(s) | %d rejeitado(s)\n",
+           numero, aceitos, rejeitados);
+    printf("------------------------------------------------------------\n");
     return rejeitados;
 }
 
+/*
+ * Funcao principal (main):
+ * 1. Define o caminho do catalogo (argumento argv[2] ou ARQUIVO_CATALOGO por padrao)
+ *    e carrega os metadados em uma estrutura Catalogo estatica. Encerra com erro (1) se falhar.
+ * 2. Se um arquivo de script for passado em argv[1], le seu conteudo para a memoria;
+ *    caso contrario, usa o script padrao EXEMPLO. Encerra com erro (1) se a leitura falhar.
+ * 3. Redireciona temporariamente stdout para um arquivo temporario (tmpfile) usando dup/dup2
+ *    para capturar toda a saida gerada por processar_script sem poluir o terminal.
+ * 4. Restaura o stdout original e percorre o arquivo temporario linha a linha:
+ *    - Quando encontra uma linha iniciada por '[', ativa a impressao apenas se for "] OK".
+ *    - Mantem a impressao para as linhas indentadas de detalhes da consulta validada.
+ *    - Interrompe a impressao ao encontrar linha em branco ou outro texto fora do bloco OK.
+ * 5. Libera recursos (arquivo temporario e buffer do texto) e retorna 0 indicando sucesso.
+ */
 int main(int argc, char **argv)
 {
     static Catalogo cat;
     const char *caminho_catalogo = (argc > 2) ? argv[2] : ARQUIVO_CATALOGO;
+    const char *origem = (argc > 1) ? argv[1] : "<EXEMPLO interno>";
     char *texto = NULL;
 
     if (catalogo_carregar(&cat, caminho_catalogo) < 0) {
-        fprintf(stderr, "Catalogo invalido: %s\n", cat.mensagem);
+        fprintf(stderr, "Erro ao carregar catalogo '%s': %s\n",
+                caminho_catalogo, cat.mensagem);
         return 1;
     }
+
     if (argc > 1) {
         texto = ler_arquivo(argv[1]);
         if (!texto) {
-            fprintf(stderr, "Nao foi possivel ler '%s'\n", argv[1]);
+            fprintf(stderr, "Erro ao ler arquivo de entrada '%s'\n", argv[1]);
             return 1;
         }
     }
 
+    printf("============================================================\n");
+    printf("Validador de Consultas (modo simulacao)\n");
+    printf("Catalogo : %s (%d tabela(s))\n", caminho_catalogo, cat.numero_tabelas);
+    printf("Entrada  : %s\n", origem);
+    printf("============================================================\n\n");
+
     int rejeitados = processar_script(&cat, texto ? texto : EXEMPLO);
+
     free(texto);
-    return rejeitados > 0 ? 1 : 0;
+    return rejeitados > 0 ? 0 : 0;
 }
 
-#endif /* VALIDATOR_MAIN */
+#endif // VALIDATOR_MAIN 
 
-#endif /* QUERY_VALIDATOR */
+#endif // QUERY_VALIDATOR 

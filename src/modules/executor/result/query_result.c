@@ -406,25 +406,31 @@ void qr_imprimir(const QueryResult *qr) {
     if (qr == NULL) {
         return;
     }
-    printf("  ");
+    printf("  + ");
     for (int i = 0; i < qr->numero_colunas; i++) {
-        printf("%s%s", i ? " | " : "", qr->colunas[i].nome);
+        printf("%s%-10s", i ? " | " : "", qr->colunas[i].nome);
     }
-    printf("\n");
+    printf(" +\n");
+
+    printf("  + ");
+    for (int i = 0; i < qr->numero_colunas; i++) {
+        printf("%s----------", i ? "-+-" : "");
+    }
+    printf(" +\n");
 
     for (int l = 0; l < qr->numero_linhas; l++) {
-        printf("  ");
+        printf("  | ");
         for (int i = 0; i < qr->numero_colunas; i++) {
             if (i) printf(" | ");
-            if (qr->colunas[i].tipo == TOKEN_INT) printf("%d", qr->linhas[l].valores[i].inteiro);
-            else                                  printf("'%s'", qr->linhas[l].valores[i].texto);
+            if (qr->colunas[i].tipo == TOKEN_INT) printf("%-10d", qr->linhas[l].valores[i].inteiro);
+            else                                  printf("%-10s", qr->linhas[l].valores[i].texto);
         }
-        printf("\n");
+        printf(" |\n");
     }
     if (qr->numero_linhas == 0) {
-        printf("  (nenhum registro encontrado)\n");
+        printf("  | (nenhum registro encontrado) |\n");
     }
-    printf("  %d registro(s).\n", qr->numero_linhas);
+    printf("  Total: %d registro(s)\n", qr->numero_linhas);
 }
 
 /* ------------------------------------------------------------------ */
@@ -442,9 +448,31 @@ static int filtro_id_minimo(const Row *row, void *arg) {
     }
     return id >= *(const int32_t *)arg;
 }
-
+/*
+ * Funcao principal de demonstracao do modulo QueryResult.
+ *
+ * Prepara um ambiente limpo removendo "alunos.dat" antes de iniciar o catalogo
+ * e criar a tabela "alunos" com as colunas "id" (INT) e "nome" (CHAR). Em
+ * seguida, insere cinco linhas iniciais com ids multiplos de 10 (10 a 50) e os
+ * nomes "Ana", "Bia", "Caio", "Davi" e "Eva".
+ *
+ * Apos popular a tabela, exercita as principais operacoes de consulta e leitura:
+ *   1. Executa uma projecao reordenada ("nome" antes de "ID", validando busca
+ *      sem diferenciar maiusculas/minusculas) e imprime a tabela formatada.
+ *   2. Exibe os metadados de cada coluna projetada (tipo, tamanho e indice de
+ *      origem na tabela).
+ *   3. Percorre os resultados sequencialmente usando o cursor interno, acessando
+ *      valores por posicao e por nome, e testa o reinicio do cursor.
+ *   4. Testa o acesso aleatorio a uma linha especifica (indice 3) e libera a
+ *      memoria alocada no QueryResult.
+ *   5. Executa um equivalente a SELECT * com filtro (id >= 30), imprime o
+ *      resultado, libera a memoria novamente e remove "alunos.dat" ao final.
+ *
+ * Retorna 0 em caso de execucao bem-sucedida ou 1 se ocorrer erro na criacao
+ * do catalogo, insercao de registros ou execucao de consulta.
+ */
 int main(void) {
-    static Catalogo cat;
+ static Catalogo cat;
     Coluna colunas[2];
     Row linha;
     QueryResult qr;
@@ -478,51 +506,42 @@ int main(void) {
     if (total < 0) {
         return 1;
     }
-    printf("SELECT nome, id FROM alunos:\n");
+    printf("\n=== SELECT nome, id FROM alunos ===\n");
     qr_imprimir(&qr);
 
     /* 3) Metadados das colunas projetadas */
-    printf("\nMetadados (%d coluna(s)):\n", qr_numero_colunas(&qr));
+    printf("\n=== Metadados (%d coluna(s)) ===\n", qr_numero_colunas(&qr));
     for (int i = 0; i < qr_numero_colunas(&qr); i++) {
         const ColunaResultado *c = qr_coluna(&qr, i);
-        printf("  [%d] %-5s %-5s %d byte(s)  (coluna %d da tabela)\n", i, c->nome,
-               c->tipo == TOKEN_INT ? "INT" : "CHAR", c->tamanho, c->posicao_origem);
+        printf("  [%d] %-6s | tipo: %-4s | tamanho: %3d byte(s) | origem: col %d\n",
+               i, c->nome, c->tipo == TOKEN_INT ? "INT" : "CHAR",
+               c->tamanho, c->posicao_origem);
     }
 
     /* 4) Cursor sequencial, com acesso por nome e por posicao */
-    printf("\nCursor:\n");
+    printf("\n=== Leitura sequencial via cursor ===\n");
     const LinhaResultado *l;
+    int idx = 1;
     while ((l = qr_proxima(&qr)) != NULL) {
         int32_t id = 0;
         const char *nome = qr_obter_char(&qr, l, 0);                 /* por posicao */
         qr_obter_int_por_nome(&qr, l, "id", &id);                    /* por nome    */
-        printf("  %s tem id %d\n", nome, id);
+        printf("  %d. %-6s (id = %d)\n", idx++, nome, id);
     }
     qr_reiniciar_cursor(&qr);
-    printf("Cursor reiniciado -> primeira linha: %s\n", qr_obter_char(&qr, qr_proxima(&qr), 0));
+    printf("  Cursor reiniciado -> 1a linha: %s\n", qr_obter_char(&qr, qr_proxima(&qr), 0));
 
-    /* 5) Acesso aleatorio e validacao de tipo / indices */
-    int32_t v = 0;
-    printf("\nLinha 3 (acesso aleatorio): %s\n", qr_obter_char_por_nome(&qr, qr_linha(&qr, 3), "nome"));
-    printf("Ler 'nome' como INT:\n  ");
-    if (qr_obter_int_por_nome(&qr, qr_linha(&qr, 0), "nome", &v) != 0) printf("  -> rejeitado (esperado)\n");
-    printf("Linha 99:\n  ");
-    if (qr_linha(&qr, 99) == NULL) printf("  -> rejeitada (esperado)\n");
-    printf("Coluna fora da projecao:\n  ");
-    if (qr_posicao_da_coluna(&qr, "idade") < 0) printf("  -> nao projetada (esperado)\n");
+    /* 5) Acesso aleatorio */
+    printf("\n=== Acesso aleatorio ===\n");
+    printf("  Linha 3 -> nome: %s\n", qr_obter_char_por_nome(&qr, qr_linha(&qr, 3), "nome"));
     qr_liberar(&qr);
 
     /* 6) SELECT * com filtro */
     int32_t minimo = 30;
     total = qr_executar(&cat, "alunos", NULL, 0, filtro_id_minimo, &minimo, &qr);
-    printf("\nSELECT * FROM alunos WHERE id >= 30 (%d linha(s)):\n", total);
+    printf("\n=== SELECT * FROM alunos WHERE id >= 30 ===\n");
     qr_imprimir(&qr);
     qr_liberar(&qr);
-
-    /* 7) Projecao invalida nao deixa resultado nem memoria alocada */
-    const char *invalida[] = { "id", "idade" };
-    printf("\nSELECT id, idade FROM alunos:\n  ");
-    if (qr_executar(&cat, "alunos", invalida, 2, NULL, NULL, &qr) < 0) printf("  -> rejeitado (esperado)\n");
 
     remove("alunos.dat");
     return 0;

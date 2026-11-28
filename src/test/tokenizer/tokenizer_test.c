@@ -1,40 +1,3 @@
-/* ========= TESTE TOKENIZER =========
-* Cobre os cenarios de tokenizacao SQL, incluindo palavras reservadas,
-* identificadores, simbolos, operadores, literais, posicoes e CREATE INDEX.
-* ===========================================
-*
-* Testa as seguintes operações:
-*  1.verificar_token
-*  2.verificar_sequencia
-*  3.testar_inicializacao_e_fim
-*  4.testar_palavras_reservadas
-*  5.testar_palavras_case_insensitive
-*  6.testar_identificadores
-*  7.testar_simbolos
-*  8.testar_operadores
-*  9.testar_numeros
-* 10.testar_strings
-* 11.testar_espacos_e_posicoes
-* 12.testar_palavras_nao_suportadas
-* 13.testar_entradas_invalidas
-* 14.testar_identificador_longo
-* 15.testar_comando_completo
-* 16.testar_palavras_index_on
-* 17.testar_index_on_nao_sao_nao_suportados
-* 18.testar_prefixos_de_index_on_sao_identificadores
-* 19.testar_create_index_posicoes
-* 20.testar_create_index_case_insensitive
-* 21.testar_create_index_sem_espacos_nos_parenteses
-* 22.testar_create_index_varias_linhas
-* 23.testar_create_index_varias_colunas
-* 24.testar_create_index_nome_reservado
-* 25.testar_create_index_nomes_invalidos
-* 26.testar_create_index_nome_longo
-* 27.testar_create_index_nao_suportado
-* 28.testar_create_table_e_index_em_sequencia
-* 29.imprimir_resumo
-*/
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,12 +8,19 @@
 static int total_testes = 0;
 static int testes_falhos = 0;
 
+static void secao(const char *titulo)
+{
+    printf("\n--- %s ---\n", titulo);
+}
+
 #define CHECK(cond, mensagem) do { \
     total_testes++; \
-    if (!(cond)) { \
+    if ((cond)) { \
+        printf("  [PASSOU] %s\n", (mensagem)); \
+    } else { \
         testes_falhos++; \
-        fprintf(stderr, "  [FALHA] %s\n", (mensagem)); \
-        fprintf(stderr, "          condicao: (%s) | arquivo: %s:%d\n", \
+        printf("  [FALHOU] %s\n", (mensagem)); \
+        fprintf(stderr, "    -> condicao: (%s) | arquivo: %s:%d\n", \
                 #cond, __FILE__, __LINE__); \
     } \
 } while (0)
@@ -60,38 +30,27 @@ static void verificar_token(Tokenizador *t, TipoToken esperado,
                             const char *descricao)
 {
     Token token = proximo_token(t);
+    char msg[320];
 
-    if (token.tipo != esperado) {
-        char msg[256];
-        snprintf(msg, sizeof msg, "%s — tipo de token diferente (esperado=%s, obtido=%s)",
-                 descricao, nome_token(esperado), nome_token(token.tipo));
-        CHECK(0, msg);
-    } else {
-        total_testes++;
-    }
+    int tipo_ok = (token.tipo == esperado);
+    snprintf(msg, sizeof msg, "%s | tipo (esperado=%s, obtido=%s)",
+             descricao, nome_token(esperado), nome_token(token.tipo));
+    CHECK(tipo_ok, msg);
 
-    if (strcmp(token.lexema, lexema) != 0) {
-        char msg[256];
-        snprintf(msg, sizeof msg, "%s — lexema diferente (esperado=\"%s\", obtido=\"%s\")",
-                 descricao, lexema, token.lexema);
-        CHECK(0, msg);
-    } else {
-        total_testes++;
-    }
+    int lexema_ok = (strcmp(token.lexema, lexema) == 0);
+    snprintf(msg, sizeof msg, "%s | lexema (esperado=\"%s\", obtido=\"%s\")",
+             descricao, lexema, token.lexema);
+    CHECK(lexema_ok, msg);
 
-    if (token.linha != linha || token.coluna != coluna) {
-        char msg[256];
-        snprintf(msg, sizeof msg, "%s — posicao diferente (esperado=%d:%d, obtido=%d:%d)",
-                 descricao, linha, coluna, token.linha, token.coluna);
-        CHECK(0, msg);
-    } else {
-        total_testes++;
-    }
+    int pos_ok = (token.linha == linha && token.coluna == coluna);
+    snprintf(msg, sizeof msg, "%s | posicao (esperado=%d:%d, obtido=%d:%d)",
+             descricao, linha, coluna, token.linha, token.coluna);
+    CHECK(pos_ok, msg);
 }
 
 /*
- * Verifica a sequencia de tokens de uma entrada, ignorando TOKEN_ESPACO.
- * Termina conferindo que o proximo token e TOKEN_FIM.
+- Verifica a sequencia de tokens de uma entrada, ignorando TOKEN_ESPACO.
+- Termina conferindo que o proximo token e TOKEN_FIM.
  */
 static void verificar_sequencia(const char *sql,
                                 const TipoToken *tipos,
@@ -101,47 +60,37 @@ static void verificar_sequencia(const char *sql,
 {
     Tokenizador t;
     iniciar_tokenizador(&t, sql);
+    char msg[320];
 
     for (size_t i = 0; i < quantidade; i++) {
         Token token = proximo_token(&t);
         while (token.tipo == TOKEN_ESPACO)
             token = proximo_token(&t);
 
-        if (token.tipo != tipos[i]) {
-            char msg[256];
-            snprintf(msg, sizeof msg, "%s [idx %zu] — tipo diferente (esperado=%s, obtido=%s)",
-                     descricao, i, nome_token(tipos[i]), nome_token(token.tipo));
-            CHECK(0, msg);
-        } else {
-            total_testes++;
-        }
+        int tipo_ok = (token.tipo == tipos[i]);
+        snprintf(msg, sizeof msg, "%s [idx %zu] | tipo (esperado=%s, obtido=%s)",
+                 descricao, i, nome_token(tipos[i]), nome_token(token.tipo));
+        CHECK(tipo_ok, msg);
 
-        if (strcmp(token.lexema, lexemas[i]) != 0) {
-            char msg[256];
-            snprintf(msg, sizeof msg, "%s [idx %zu] — lexema diferente (esperado=\"%s\", obtido=\"%s\")",
-                     descricao, i, lexemas[i], token.lexema);
-            CHECK(0, msg);
-        } else {
-            total_testes++;
-        }
+        int lexema_ok = (strcmp(token.lexema, lexemas[i]) == 0);
+        snprintf(msg, sizeof msg, "%s [idx %zu] | lexema (esperado=\"%s\", obtido=\"%s\")",
+                 descricao, i, lexemas[i], token.lexema);
+        CHECK(lexema_ok, msg);
     }
 
     Token fim = proximo_token(&t);
     while (fim.tipo == TOKEN_ESPACO)
         fim = proximo_token(&t);
 
-    if (fim.tipo != TOKEN_FIM) {
-        char msg[256];
-        snprintf(msg, sizeof msg, "%s — sequencia deveria terminar em TOKEN_FIM (obtido=%s)",
-                 descricao, nome_token(fim.tipo));
-        CHECK(0, msg);
-    } else {
-        total_testes++;
-    }
+    int fim_ok = (fim.tipo == TOKEN_FIM);
+    snprintf(msg, sizeof msg, "%s | fim de entrada (esperado=TOKEN_FIM, obtido=%s)",
+             descricao, nome_token(fim.tipo));
+    CHECK(fim_ok, msg);
 }
 
 static void testar_inicializacao_e_fim(void)
 {
+    secao("Inicializacao e fim");
     Tokenizador t;
     iniciar_tokenizador(&t, "");
     CHECK(t.posicao == 0, "posicao inicial deve ser zero");
@@ -153,6 +102,7 @@ static void testar_inicializacao_e_fim(void)
 
 static void testar_palavras_reservadas(void)
 {
+    secao("Palavras reservadas");
     Tokenizador t;
     iniciar_tokenizador(&t, "CREATE TABLE INSERT INTO VALUES SELECT FROM WHERE AND INT CHAR");
     verificar_token(&t, TOKEN_CREATE, "CREATE", 1, 1, "CREATE");
@@ -181,6 +131,7 @@ static void testar_palavras_reservadas(void)
 
 static void testar_palavras_case_insensitive(void)
 {
+    secao("Palavras case-insensitive");
     Tokenizador t;
     iniciar_tokenizador(&t, "select Select sElEcT");
     verificar_token(&t, TOKEN_SELECT, "select", 1, 1, "select minusculo");
@@ -192,6 +143,7 @@ static void testar_palavras_case_insensitive(void)
 
 static void testar_identificadores(void)
 {
+    secao("Identificadores");
     Tokenizador t;
     iniciar_tokenizador(&t, "alunos _id aluno123 A1 _");
     verificar_token(&t, TOKEN_IDENTACAO, "alunos", 1, 1, "identificador simples");
@@ -207,6 +159,7 @@ static void testar_identificadores(void)
 
 static void testar_simbolos(void)
 {
+    secao("Simbolos");
     Tokenizador t;
     iniciar_tokenizador(&t, "(),;*=");
     verificar_token(&t, TOKEN_ABRE_PARENTESE, "(", 1, 1, "(");
@@ -219,6 +172,7 @@ static void testar_simbolos(void)
 
 static void testar_operadores(void)
 {
+    secao("Operadores");
     Tokenizador t;
     iniciar_tokenizador(&t, "< <= <> > >= != !");
     verificar_token(&t, TOKEN_MENOR, "<", 1, 1, "menor");
@@ -238,6 +192,7 @@ static void testar_operadores(void)
 
 static void testar_numeros(void)
 {
+    secao("Numeros");
     Tokenizador t;
     iniciar_tokenizador(&t, "0 123 999999");
     verificar_token(&t, TOKEN_NUMERO, "0", 1, 1, "zero");
@@ -249,6 +204,7 @@ static void testar_numeros(void)
 
 static void testar_strings(void)
 {
+    secao("Strings");
     Tokenizador t;
     iniciar_tokenizador(&t, "'' 'Ana' '12345678' '123456789' 'sem fechamento");
     verificar_token(&t, TOKEN_STRING, "", 1, 1, "string vazia");
@@ -264,6 +220,7 @@ static void testar_strings(void)
 
 static void testar_espacos_e_posicoes(void)
 {
+    secao("Espacos e posicoes");
     Tokenizador t;
     iniciar_tokenizador(&t, "a \t \nb");
     verificar_token(&t, TOKEN_IDENTACAO, "a", 1, 1, "primeiro identificador");
@@ -273,6 +230,7 @@ static void testar_espacos_e_posicoes(void)
 
 static void testar_palavras_nao_suportadas(void)
 {
+    secao("Palavras nao suportadas");
     /* "ON" nao entra aqui: e palavra reservada suportada (CREATE INDEX ... ON) */
     Tokenizador t;
     iniciar_tokenizador(&t, "OR JOIN INNER LEFT RIGHT ORDER BY GROUP HAVING COUNT SUM AVG MIN MAX");
@@ -280,10 +238,15 @@ static void testar_palavras_nao_suportadas(void)
         "OR", "JOIN", "INNER", "LEFT", "RIGHT", "ORDER", "BY",
         "GROUP", "HAVING", "COUNT", "SUM", "AVG", "MIN", "MAX"
     };
+    char msg[160];
     for (size_t i = 0; i < sizeof palavras / sizeof palavras[0]; i++) {
         Token token = proximo_token(&t);
-        CHECK(token.tipo == TOKEN_NAO_SUPORTADO, "palavra fora do escopo");
-        CHECK(strcmp(token.lexema, palavras[i]) == 0, "lexema nao suportado");
+        snprintf(msg, sizeof msg, "palavra '%s' marcada como TOKEN_NAO_SUPORTADO", palavras[i]);
+        CHECK(token.tipo == TOKEN_NAO_SUPORTADO, msg);
+
+        snprintf(msg, sizeof msg, "lexema esperado '%s' (obtido '%s')", palavras[i], token.lexema);
+        CHECK(strcmp(token.lexema, palavras[i]) == 0, msg);
+
         if (i + 1 < sizeof palavras / sizeof palavras[0])
             (void)proximo_token(&t); /* token ESPACO */
     }
@@ -291,6 +254,7 @@ static void testar_palavras_nao_suportadas(void)
 
 static void testar_entradas_invalidas(void)
 {
+    secao("Entradas invalidas");
     Tokenizador t;
     iniciar_tokenizador(&t, "@ 12abc abc$");
     verificar_token(&t, TOKEN_ERRO, "@", 1, 1, "caractere invalido");
@@ -303,6 +267,7 @@ static void testar_entradas_invalidas(void)
 
 static void testar_identificador_longo(void)
 {
+    secao("Identificador longo");
     char entrada[100];
     memset(entrada, 'a', 70);
     entrada[70] = '\0';
@@ -316,6 +281,7 @@ static void testar_identificador_longo(void)
 
 static void testar_comando_completo(void)
 {
+    secao("Comando SELECT completo");
     const char *sql =
         "SELECT * FROM alunos WHERE id >= 1 AND nome <> 'Bia';";
     Tokenizador t;
@@ -331,9 +297,12 @@ static void testar_comando_completo(void)
         TOKEN_FIM
     };
 
+    char msg[160];
     for (size_t i = 0; i < sizeof esperados / sizeof esperados[0]; i++) {
         Token token = proximo_token(&t);
-        CHECK(token.tipo == esperados[i], "sequencia de tokens do SELECT completo");
+        snprintf(msg, sizeof msg, "SELECT completo [token %zu]: esperado %s, obtido %s",
+                 i, nome_token(esperados[i]), nome_token(token.tipo));
+        CHECK(token.tipo == esperados[i], msg);
     }
 }
 
@@ -343,6 +312,7 @@ static void testar_comando_completo(void)
 
 static void testar_palavras_index_on(void)
 {
+    secao("CREATE INDEX - Palavras INDEX e ON");
     Tokenizador t;
     iniciar_tokenizador(&t, "INDEX ON index on Index On iNdEx oN");
     verificar_token(&t, TOKEN_INDEX, "INDEX", 1, 1, "INDEX maiusculo");
@@ -365,6 +335,7 @@ static void testar_palavras_index_on(void)
 
 static void testar_index_on_nao_sao_nao_suportados(void)
 {
+    secao("CREATE INDEX - INDEX e ON nao sao NAO_SUPORTADO");
     Tokenizador t;
     iniciar_tokenizador(&t, "INDEX ON");
     Token token = proximo_token(&t);
@@ -378,6 +349,7 @@ static void testar_index_on_nao_sao_nao_suportados(void)
 
 static void testar_prefixos_de_index_on_sao_identificadores(void)
 {
+    secao("CREATE INDEX - Prefixos de INDEX/ON sao identificadores");
     /* palavras que apenas comecam com INDEX/ON nao sao reservadas */
     Tokenizador t;
     iniciar_tokenizador(&t, "online index1 indexes _on on_x idx");
@@ -396,6 +368,7 @@ static void testar_prefixos_de_index_on_sao_identificadores(void)
 
 static void testar_create_index_posicoes(void)
 {
+    secao("CREATE INDEX - Posicoes");
     Tokenizador t;
     iniciar_tokenizador(&t, "CREATE INDEX idx_nome ON alunos (nome);");
     verificar_token(&t, TOKEN_CREATE, "CREATE", 1, 1, "CREATE");
@@ -417,6 +390,7 @@ static void testar_create_index_posicoes(void)
 
 static void testar_create_index_case_insensitive(void)
 {
+    secao("CREATE INDEX - Case-insensitive");
     const TipoToken tipos[] = {
         TOKEN_CREATE, TOKEN_INDEX, TOKEN_IDENTACAO, TOKEN_ON,
         TOKEN_IDENTACAO, TOKEN_ABRE_PARENTESE, TOKEN_IDENTACAO,
@@ -439,6 +413,7 @@ static void testar_create_index_case_insensitive(void)
 
 static void testar_create_index_sem_espacos_nos_parenteses(void)
 {
+    secao("CREATE INDEX - Sem espacos nos parenteses");
     const TipoToken tipos[] = {
         TOKEN_CREATE, TOKEN_INDEX, TOKEN_IDENTACAO, TOKEN_ON,
         TOKEN_IDENTACAO, TOKEN_ABRE_PARENTESE, TOKEN_IDENTACAO,
@@ -454,6 +429,7 @@ static void testar_create_index_sem_espacos_nos_parenteses(void)
 
 static void testar_create_index_varias_linhas(void)
 {
+    secao("CREATE INDEX - Varias linhas");
     Tokenizador t;
     iniciar_tokenizador(&t, "CREATE INDEX idx\nON alunos\n  (id);");
     verificar_token(&t, TOKEN_CREATE, "CREATE", 1, 1, "CREATE");
@@ -475,6 +451,7 @@ static void testar_create_index_varias_linhas(void)
 
 static void testar_create_index_varias_colunas(void)
 {
+    secao("CREATE INDEX - Varias colunas");
     /* o tokenizador aceita a lista; rejeitar mais de uma coluna e papel do parser */
     const TipoToken tipos[] = {
         TOKEN_CREATE, TOKEN_INDEX, TOKEN_IDENTACAO, TOKEN_ON,
@@ -492,6 +469,7 @@ static void testar_create_index_varias_colunas(void)
 
 static void testar_create_index_nome_reservado(void)
 {
+    secao("CREATE INDEX - Nome reservado");
     /* um nome de indice igual a palavra reservada nao vira IDENT */
     const TipoToken tipos[] = {
         TOKEN_CREATE, TOKEN_INDEX, TOKEN_INDEX, TOKEN_ON,
@@ -520,6 +498,7 @@ static void testar_create_index_nome_reservado(void)
 
 static void testar_create_index_nomes_invalidos(void)
 {
+    secao("CREATE INDEX - Nomes invalidos");
     /* nome iniciado por digito */
     Tokenizador t;
     iniciar_tokenizador(&t, "CREATE INDEX 1idx ON t (c);");
@@ -551,6 +530,7 @@ static void testar_create_index_nomes_invalidos(void)
 
 static void testar_create_index_nome_longo(void)
 {
+    secao("CREATE INDEX - Nome longo");
     /* nome de indice com 70 caracteres estoura MAX_LEXEMA */
     char sql[200];
     char nome[71];
@@ -586,8 +566,9 @@ static void testar_create_index_nome_longo(void)
 
 static void testar_create_index_nao_suportado(void)
 {
+    secao("CREATE INDEX - Palavra nao suportada");
     /* UNIQUE nao e reservada (vira IDENT); USING e ASC/DESC tambem; o parser decide.
-     * Aqui garantimos so que palavras fora do escopo continuam sinalizadas. */
+- Aqui garantimos so que palavras fora do escopo continuam sinalizadas. */
     const TipoToken tipos[] = {
         TOKEN_CREATE, TOKEN_INDEX, TOKEN_IDENTACAO, TOKEN_ON,
         TOKEN_IDENTACAO, TOKEN_ABRE_PARENTESE, TOKEN_IDENTACAO,
@@ -604,6 +585,7 @@ static void testar_create_index_nao_suportado(void)
 
 static void testar_create_table_e_index_em_sequencia(void)
 {
+    secao("CREATE TABLE seguido de CREATE INDEX");
     const char *sql =
         "CREATE TABLE t (id INT, nome CHAR);\n"
         "CREATE INDEX idx ON t (id);";
@@ -621,11 +603,14 @@ static void testar_create_table_e_index_em_sequencia(void)
 
     int linha_do_segundo_create = 0;
     int create_vistos = 0;
+    char msg[160];
     for (size_t i = 0; i < sizeof esperados / sizeof esperados[0]; i++) {
         Token token = proximo_token(&t);
         while (token.tipo == TOKEN_ESPACO)
             token = proximo_token(&t);
-        CHECK(token.tipo == esperados[i], "sequencia CREATE TABLE seguida de CREATE INDEX");
+        snprintf(msg, sizeof msg, "sequencia CREATE TABLE + INDEX [token %zu]: esperado %s, obtido %s",
+                 i, nome_token(esperados[i]), nome_token(token.tipo));
+        CHECK(token.tipo == esperados[i], msg);
         if (token.tipo == TOKEN_CREATE && ++create_vistos == 2)
             linha_do_segundo_create = token.linha;
     }
@@ -638,11 +623,11 @@ static void imprimir_resumo(void)
     printf("\n========================================\n");
     printf("RESUMO DOS TESTES — TOKENIZER\n");
     printf("========================================\n");
-    printf("Assercoes executadas : %d\n", total_testes);
-    printf("Assercoes aprovadas  : %d\n", testes_passados);
-    printf("Assercoes com falha  : %d\n", testes_falhos);
+    printf("Operacoes executadas : %d\n", total_testes);
+    printf("Operacoes aprovadas  : %d\n", testes_passados);
+    printf("Operacoes com falha  : %d\n", testes_falhos);
     printf("----------------------------------------\n");
-    printf("Status final         : %s\n", testes_falhos == 0 ? "SUCESSO" : "FALHA");
+    printf("Status final         : %s\n", testes_falhos == 0 ? "SUCESSO" : "FRACASSO");
     printf("========================================\n");
 }
 

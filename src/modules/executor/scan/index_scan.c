@@ -816,21 +816,16 @@ int main(void) {
         "SELECT * FROM alunos WHERE id > 90 AND id < 20;",        /* faixa vazia (sem I/O)   */
         "SELECT * FROM alunos WHERE id <> 30;",                   /* '<>' nao e' indexavel   */
         "SELECT * FROM alunos WHERE nome = 'Ana';",               /* so idx_nome serviria    */
-        "SELECT * FROM alunos;",                                  /* sem WHERE               */
-        "SELECT * FROM fantasma WHERE id = 1;"                    /* tabela inexistente      */
+        "SELECT * FROM alunos;"                                   /* sem WHERE               */
     };
     for (size_t i = 0; i < sizeof(consultas) / sizeof(consultas[0]); i++) {
         demo_select(&cat, consultas[i]);
     }
 
-    printf("\n");
-    imprimir_estatisticas_cache();
-
     remove("alunos.dat");
     remove("idx_nome.idx");
     return 0;
 }
-
 #endif /* INDEX_SCAN_MAIN */
 
 #endif /* INDEX_SCAN */

@@ -1,14 +1,25 @@
 #include "../../modules/executor/validator/query_validator.c"
 
 #include <stdio.h>
+#include <string.h>
 
 static int testes_executados;
 static int testes_falharam;
+static const char *caso_atual = "geral";
+
+#define SECAO(nome) do { \
+    caso_atual = (nome); \
+    printf("\n=== [%s] ===\n", caso_atual); \
+} while (0)
 
 #define CHECK(condicao) do { \
     testes_executados++; \
-    if (!(condicao)) { \
-        fprintf(stderr, "FALHOU: %s (%s:%d)\n", #condicao, __FILE__, __LINE__); \
+    if ((condicao)) { \
+        printf("[PASSOU] (%s:%d) [%s] %s\n", \
+               __FILE__, __LINE__, caso_atual, #condicao); \
+    } else { \
+        fprintf(stderr, "[FALHOU] (%s:%d) [%s] %s\n", \
+                __FILE__, __LINE__, caso_atual, #condicao); \
         testes_falharam++; \
     } \
 } while (0)
@@ -47,6 +58,7 @@ static void testar_create_sem_alterar_catalogo(void)
     Comando comando = {0};
     ConsultaValidada saida;
 
+    SECAO("CREATE sem alterar catalogo");
     catalogo_iniciar(&cat);
     comando.tipo = CMD_CREATE;
     strcpy(comando.tabela, "produtos");
@@ -73,6 +85,7 @@ static void testar_insert_valido_resolve_colunas(void)
     Comando comando = {0};
     ConsultaValidada saida;
 
+    SECAO("INSERT valido resolve colunas");
     preparar_catalogo(&cat);
     comando.tipo = CMD_INSERT;
     strcpy(comando.tabela, "ALUNOS"); /* nomes nao diferenciam caixa. */
@@ -98,6 +111,7 @@ static void testar_select_valido_resolve_condicoes(void)
     Comando comando = {0};
     ConsultaValidada saida;
 
+    SECAO("SELECT valido resolve condicoes");
     preparar_catalogo(&cat);
     comando.tipo = CMD_SELECT;
     strcpy(comando.tabela, "alunos");
@@ -127,6 +141,7 @@ static void testar_insert_incompativel_rejeita_e_zera_saida(void)
     Comando comando = {0};
     ConsultaValidada saida;
 
+    SECAO("INSERT incompativel rejeita e zera saida");
     preparar_catalogo(&cat);
     comando.tipo = CMD_INSERT;
     strcpy(comando.tabela, "alunos");
@@ -149,6 +164,7 @@ static void testar_select_com_coluna_inexistente_rejeita(void)
     Comando comando = {0};
     ConsultaValidada saida;
 
+    SECAO("SELECT com coluna inexistente rejeita");
     preparar_catalogo(&cat);
     comando.tipo = CMD_SELECT;
     strcpy(comando.tabela, "alunos");
@@ -166,18 +182,29 @@ static void testar_select_com_coluna_inexistente_rejeita(void)
 
 int main(void)
 {
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    setvbuf(stderr, NULL, _IOLBF, 0);
+
+    printf("Iniciando suite de testes do validador de consultas...\n");
+
     testar_create_sem_alterar_catalogo();
     testar_insert_valido_resolve_colunas();
     testar_select_valido_resolve_condicoes();
     testar_insert_incompativel_rejeita_e_zera_saida();
     testar_select_com_coluna_inexistente_rejeita();
 
+    printf("\n--------------------------------------------------\n");
+    printf("Resumo: %d passou | %d falhou | %d total\n",
+           testes_executados - testes_falharam,
+           testes_falharam,
+           testes_executados);
+
     if (testes_falharam != 0) {
-        fprintf(stderr, "\n%d de %d verificacao(oes) falharam.\n",
+        fprintf(stderr, "FALHA GERAL: %d de %d verificacao(oes) falharam.\n",
                 testes_falharam, testes_executados);
         return 1;
     }
 
-    printf("OK: %d verificacao(oes) executada(s).\n", testes_executados);
+    printf("SUCESSO: todas as %d verificacao(oes) passaram.\n", testes_executados);
     return 0;
 }

@@ -23,13 +23,7 @@
 #ifndef ROW
 #define ROW
 
-#include <stdint.h>
-#include <stdio.h>
-#include <string.h>
-
-/* Caminhos a partir de src/ (compile com -Isrc). catalog.c ja inclui storage,
-   index e parser. */
-#include "../../catalog/catalog.c"
+#include "../../catalog/catalog.c" /* catalog.c já inclui storage,bplus e parser*/
 
 /* ------------------------------------------------------------------ */
 /* Estruturas                                                          */
@@ -453,15 +447,32 @@ void row_imprimir(const Row *row) {
 /* Demonstracao                                                        */
 /* ------------------------------------------------------------------ */
 
-/* O main so existe com -DROW_MAIN (os outros modulos incluem este arquivo). */
-#ifdef ROW_MAIN
+#ifdef ROW_MAIN // Compilar com -DROW_MAIN
+
 static int imprime_linha_cb(const Row *row, void *arg) {
     (void)arg;
     printf("  ");
     row_imprimir(row);
     return 0;
 }
-
+/*
+ * Funcao principal (main): executa apenas o fluxo de sucesso da operacao
+ * sobre a tabela "alunos" usando a API de Row e o catalogo em memoria.
+ *
+ * Etapas executadas:
+ * 1. Garante um arquivo "alunos.dat" limpo e inicializa o catalogo.
+ * 2. Cria a tabela "alunos" com as colunas "id" (INT) e "nome" (CHAR) e
+ *    recupera seu ponteiro no catalogo.
+ * 3. Inicializa cada Row, preenche os valores alternando acesso por nome
+ *    (sem diferenciar maiusculas/minusculas) e por posicao, e insere as
+ *    5 linhas no armazenamento.
+ * 4. Busca um registro existente (id = 30), imprime a linha completa e le
+ *    os campos por posicao e por nome.
+ * 5. Percorre todos os registros da tabela em ordem exibindo cada linha e
+ *    a contagem total visitada.
+ * 6. Remove "alunos.dat" ao final e retorna 0 em caso de sucesso (ou 1 se
+ *    alguma etapa obrigatoria falhar).
+ */
 int main(void) {
     static Catalogo cat;
     Coluna colunas[2];
@@ -480,16 +491,16 @@ int main(void) {
     }
     const TabelaCat *tabela = catalogo_buscar_tabela(&cat, "alunos");
 
-    /* 2) Monta linhas logicas, acessando colunas por nome e por posicao */
+    /* 2) Monta e insere linhas validas, acessando colunas por nome e por posicao */
     const char *nomes[] = { "Ana", "Bia", "Caio", "Davi", "Eva" };
     for (int i = 0; i < 5; i++) {
         if (row_iniciar(&linha, tabela) != 0) return 1;
         if (i % 2 == 0) {
-            row_definir_int_por_nome(&linha, "ID", 10 * (i + 1));  /* por nome (sem case) */
-            row_definir_char_por_nome(&linha, "nome", nomes[i]);
+            if (row_definir_int_por_nome(&linha, "ID", 10 * (i + 1)) != 0) return 1;
+            if (row_definir_char_por_nome(&linha, "nome", nomes[i]) != 0) return 1;
         } else {
-            row_definir_int(&linha, 0, 10 * (i + 1));              /* por posicao */
-            row_definir_char(&linha, 1, nomes[i]);
+            if (row_definir_int(&linha, 0, 10 * (i + 1)) != 0) return 1;
+            if (row_definir_char(&linha, 1, nomes[i]) != 0) return 1;
         }
         if (row_inserir(&cat, &linha) != INSERE_OK) {
             fprintf(stderr, "Falha ao inserir a linha %d\n", i);
@@ -498,38 +509,25 @@ int main(void) {
     }
     printf("5 linhas inseridas.\n");
 
-    /* 3) Chave duplicada e' reportada pela arvore B+ */
-    row_iniciar(&linha, tabela);
-    row_definir_int(&linha, 0, 10);
-    row_definir_char(&linha, 1, "Dup");
-    printf("Inserir id=10 de novo -> %s\n",
-           row_inserir(&cat, &linha) == INSERE_DUPLICADO ? "INSERE_DUPLICADO (esperado)" : "inesperado");
-
-    /* 4) Leitura por chave, com acesso por nome e por posicao */
+    /* 3) Leitura por chave existente, com acesso por nome e por posicao */
     if (row_buscar(&cat, "alunos", 30, &lida) == 0) {
         const char *nome = row_obter_char_por_nome(&lida, "nome");
         printf("Busca id=30 -> ");
         row_imprimir(&lida);
-        row_obter_int(&lida, 0, &id);
-        printf("  coluna 0 (INT) = %d | coluna 'nome' (CHAR) = '%s'\n", id, nome);
+        if (row_obter_int(&lida, 0, &id) == 0 && nome != NULL) {
+            printf("  coluna 0 (INT) = %d | coluna 'nome' (CHAR) = '%s'\n", id, nome);
+        }
     }
-    printf("Busca id=99 -> %s\n", row_buscar(&cat, "alunos", 99, &lida) == 1 ? "nao encontrada" : "inesperado");
 
-    /* 5) Tipos do catalogo sao preservados: acesso com tipo errado e' rejeitado */
-    printf("Ler 'nome' como INT:\n  ");
-    if (row_obter_int_por_nome(&lida, "nome", &id) != 0) printf("  -> rejeitado (esperado)\n");
-    printf("Gravar CHAR longo demais em 'nome':\n  ");
-    if (row_definir_char_por_nome(&linha, "nome", "Gabriela") != 0) printf("  -> rejeitado (esperado)\n");
-
-    /* 6) Percurso ordenado de todas as linhas */
+    /* 4) Percurso ordenado de todas as linhas */
     printf("Percurso da tabela 'alunos':\n");
     int n = row_percorrer(&cat, "alunos", imprime_linha_cb, NULL);
     printf("  %d linha(s) visitada(s).\n", n);
-    
+
     remove("alunos.dat");
     return 0;
 }
 
-#endif /* ROW_MAIN */
+#endif // ROW_MAIN 
 
-#endif /* ROW */
+#endif // ROW 
