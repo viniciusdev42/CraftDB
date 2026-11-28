@@ -335,4 +335,31 @@ Token proximo_token(Tokenizador *t)
     token.tipo = TOKEN_ERRO;
     return token;
 }
-#endif
+
+#ifdef TOKENIZER_MAIN // Compilar com -DTOKENIZER_MAIN 
+
+int main(void)
+{
+    const char *entrada =
+        "CREATE TABLE alunos (id INT, nome CHAR);\n"
+        "CREATE INDEX idx_alunos_id ON alunos (id);\n"
+        "INSERT INTO alunos VALUES (10, 'ana');\n"
+        "SELECT * FROM alunos WHERE id = 10 AND nome <> 'x';\n"
+        "SELECT * FROM alunos WHERE id = 10 OR id > 5;\n";
+
+    Tokenizador tok;
+    iniciar_tokenizador(&tok, entrada);
+
+    for (;;) {
+        Token t = proximo_token(&tok);
+        printf("[%d:%d] %-15s \"%s\"\n",
+               t.linha, t.coluna, nome_token(t.tipo), t.lexema);
+        if (t.tipo == TOKEN_FIM)
+            break;
+    }
+
+    return 0;
+}
+#endif // TOKENIZER_MAIN
+
+#endif // TOKENIZER

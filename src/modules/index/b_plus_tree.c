@@ -445,4 +445,132 @@ void imprimir_arvore(void) {
     int raiz = ler_raiz();
     if (raiz >= 0) imprimir_no(raiz, 0);
 }
+
+#ifdef BPLUS_MAIN
+
+/*
+ * Funcoes de callback usadas com percorrer_registros():
+ * - callback_imprimir: imprime cada registro visitado em ordem crescente de id,
+ *   incrementa o contador recebido via 'arg' e retorna 0 para continuar ate o fim.
+ * - callback_parar_em_3: exibe o id visitado, conta os itens vistos e retorna
+ *   valor diferente de 0 ao atingir 3 registros para testar a parada antecipada
+ *   sem tratar a interrupcao como erro.
+ */
+static int callback_imprimir(const Registro *reg, void *arg) {
+    int *contador = (int *)arg;
+    (*contador)++;
+    printf("  #%d -> id=%d, valor=%d\n", *contador, reg->id, reg->valor);
+    return 0; /* 0 = continua o percurso */
+}
+
+static int callback_parar_em_3(const Registro *reg, void *arg) {
+    int *vistos = (int *)arg;
+    (*vistos)++;
+    printf("  [parada antecipada] visitado id=%d\n", reg->id);
+    return (*vistos >= 3) ? 1 : 0; /* retorna != 0 para interromper */
+}
+
+/*
+ * Metodo main() de demonstracao e teste da arvore B+ sobre page.c e cache.c:
+ * - Configura e limpa um arquivo temporario de banco de dados para isolar o teste.
+ * - Inicializa a arvore e insere chaves fora de ordem para forcar divisoes (split)
+ *   de folhas e de nos internos, alem de validar a rejeicao de chave duplicada.
+ * - Imprime a estrutura resultante da arvore e executa buscas pontuais (existente
+ *   e inexistente).
+ * - Executa percursos sequenciais (completo e com parada antecipada), exibe as
+ *   estatisticas do cache, descarrega/sincroniza no disco e reinicia o cache para
+ *   confirmar a persistencia dos dados antes de remover o arquivo temporario.
+ */
+int main(void) {
+    const char *caminho_teste = "/tmp/teste_bplus_craft.db";
+    remove(caminho_teste);
+
+    if (configurar_arquivo(caminho_teste) != 0) {
+        return 1;
+    }
+
+    if (inicializar_arvore() != 0) {
+        fprintf(stderr, "Erro ao inicializar a arvore B+.\n");
+        return 1;
+    }
+
+    /* Chaves fora de ordem para forcar divisoes de folha e de no interno */
+    int32_t chaves[] = {20, 10, 30, 40, 50, 25, 35, 5, 15, 45};
+    int qtd = (int)(sizeof(chaves) / sizeof(chaves[0]));
+
+    printf("=== Inserindo registros ===\n");
+    for (int i = 0; i < qtd; i++) {
+        Registro reg = { .id = chaves[i], .valor = chaves[i] * 100 };
+        int status = inserir_valor(&reg);
+        if (status == INSERE_OK) {
+            printf("Inserido id=%d (valor=%d)\n", reg.id, reg.valor);
+        } else if (status == INSERE_DUPLICADO) {
+            printf("Chave duplicada ignorada: id=%d\n", reg.id);
+        } else {
+            fprintf(stderr, "Falha ao inserir id=%d\n", reg.id);
+            return 1;
+        }
+    }
+
+    /* Teste de chave duplicada */
+    Registro dup = { .id = 30, .valor = 9999 };
+    if (inserir_valor(&dup) == INSERE_DUPLICADO) {
+        printf("Verificacao ok: id=30 rejeitado como duplicado.\n");
+    }
+
+    printf("\n=== Estrutura da arvore ===\n");
+    imprimir_arvore();
+
+    printf("\n=== Buscas pontuais ===\n");
+    int32_t consultas[] = {25, 999};
+    for (size_t i = 0; i < sizeof(consultas) / sizeof(consultas[0]); i++) {
+        Registro encontrado;
+        int r = buscar_valor(consultas[i], &encontrado);
+        if (r == 0) {
+            printf("Encontrado id=%d -> valor=%d\n", encontrado.id, encontrado.valor);
+        } else if (r == 1) {
+            printf("Nao encontrado id=%d\n", consultas[i]);
+        } else {
+            fprintf(stderr, "Erro na busca por id=%d\n", consultas[i]);
+            return 1;
+        }
+    }
+
+    printf("\n=== Percurso sequencial completo ===\n");
+    int total_percorrido = 0;
+    int visitados = percorrer_registros(callback_imprimir, &total_percorrido);
+    printf("Total visitado: %d\n", visitados);
+
+    printf("\n=== Percurso com parada antecipada (3 itens) ===\n");
+    int parciais = 0;
+    percorrer_registros(callback_parar_em_3, &parciais);
+
+    printf("\n=== Cache e persistencia ===\n");
+    imprimir_estatisticas_cache();
+    if (descarregar_todo_cache() != 0 || sincronizar_dados() != 0) {
+        fprintf(stderr, "Erro ao descarregar/sincronizar o cache.\n");
+        return 1;
+    }
+
+    /* Reabre a partir do disco apos reiniciar o cache para validar persistencia */
+    if (reiniciar_cache() != 0) {
+        fprintf(stderr, "Erro ao reiniciar o cache.\n");
+        return 1;
+    }
+
+    Registro revalidado;
+    if (buscar_valor(45, &revalidado) != 0 || revalidado.valor != 4500) {
+        fprintf(stderr, "Falha na validacao de persistencia apos reiniciar_cache().\n");
+        return 1;
+    }
+    printf("Persistencia verificada apos reiniciar_cache(): id=45 -> valor=%d\n", revalidado.valor);
+    imprimir_estatisticas_cache();
+
+    descarregar_todo_cache();
+    remove(caminho_teste);
+    return 0;
+}
+
+#endif /* B_PLUS_TREE_MAIN */
+
 #endif

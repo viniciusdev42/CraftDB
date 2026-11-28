@@ -476,4 +476,39 @@ static void imprimir_comando(const Comando *comando)
             break;
     }
 }
-#endif
+
+#ifdef PARSER_MAIN // Compilar com -DPARSER_MAIN 
+
+int main(void)
+{
+    const char *entrada =
+        "CREATE TABLE usuarios (id INT, nome CHAR);\n"
+        "CREATE INDEX idx_usuarios_id ON usuarios (id);\n"
+        "INSERT INTO usuarios VALUES (1, 'Ana');\n"
+        "SELECT * FROM usuarios WHERE id >= 1 AND nome <> 'Maria';\n"
+        "SELECT * FROM usuarios WHERE id =1;\n"
+        "SELECT * FROM usuarios;\n";
+
+    Parser parser;
+    iniciar_parser(&parser, entrada);
+
+    int indice_comando = 0;
+    while (parser.atual.tipo != TOKEN_FIM) {
+        Comando cmd;
+        indice_comando++;
+        printf("--- Comando %d ---\n", indice_comando);
+
+        if (parse_comando(&parser, &cmd)) {
+            imprimir_comando(&cmd);
+        } else {
+            printf("Erro: %s\n", parser.mensagem);
+            sincronizar(&parser);
+        }
+        printf("\n");
+    }
+
+    return 0;
+}
+#endif // PARSER_MAIN 
+
+#endif // PARSER 

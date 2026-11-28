@@ -1,5 +1,5 @@
-#ifndef PAGER
-#define PAGER
+#ifndef PAGE
+#define PAGE
 
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L  
@@ -264,4 +264,71 @@ void desserializar_registro(const unsigned char *buffer, Registro *registro) {
     registro->id    = (int32_t)desserializar_uint32_little_endian(buffer);
     registro->valor = (int32_t)desserializar_uint32_little_endian(buffer + 4);
 }
-#endif 
+
+#ifdef PAGE_MAIN // Compilar com -DPAGE_MAIN 
+
+/*
+ * Executa o ciclo completo de persistencia e leitura de um registro em disco:
+ * serializa 'entrada' apos o cabecalho da pagina alvo, grava e sincroniza a
+ * pagina, le a pagina de volta do disco, desserializa o registro lido,
+ * exibe a pagina, o id, o valor e o total de leituras em disco, e retorna
+ * a struct Registro desserializada (ou { .id = -1, .valor = 0 } em caso de falha).
+ */
+static Registro executar_fluxo_registro(int pagina_alvo, Registro entrada) {
+    Registro saida = { .id = -1, .valor = 0 };
+    unsigned char pagina_escrita[TAMANHO_PAGINA];
+    unsigned char pagina_lida[TAMANHO_PAGINA];
+
+    memset(pagina_escrita, 0, TAMANHO_PAGINA);
+    memset(pagina_lida, 0, TAMANHO_PAGINA);
+
+    serializar_registro(&entrada, pagina_escrita + TAMANHO_CABECALHO);
+
+    if (escrever_pagina(pagina_alvo, pagina_escrita, TAMANHO_PAGINA) != 0) {
+        return saida;
+    }
+
+    if (sincronizar_dados() != 0) {
+        return saida;
+    }
+
+    if (ler_pagina(pagina_alvo, pagina_lida, TAMANHO_PAGINA) != 0) {
+        return saida;
+    }
+
+    desserializar_registro(pagina_lida + TAMANHO_CABECALHO, &saida);
+
+    printf("Pagina lida: %d | ID: %d | Valor: %d | Leituras no disco: %ld\n",
+           pagina_alvo, saida.id, saida.valor, contador_leituras_disco);
+
+    return saida;
+}
+
+int main(void) {
+    const char *arquivo_teste = "test_page.dat";
+
+    /* Remove arquivo de teste anterior, se existir */
+    remove(arquivo_teste);
+
+    if (configurar_arquivo(arquivo_teste) != 0) {
+        return EXIT_FAILURE;
+    }
+
+    int p0 = alocar_pagina();
+    if (p0 < 0) {
+        return EXIT_FAILURE;
+    }
+
+    Registro r_in = { .id = 1, .valor = 20260001 };
+    Registro r_out = executar_fluxo_registro(p0, r_in);
+
+    /* Limpa o arquivo temporario de teste */
+    remove(arquivo_teste);
+
+    return (r_out.id == r_in.id && r_out.valor == r_in.valor)
+           ? EXIT_SUCCESS
+           : EXIT_FAILURE;
+}
+#endif // PAGE_MAIN 
+
+#endif // PAGE 

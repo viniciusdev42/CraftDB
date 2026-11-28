@@ -42,15 +42,6 @@
 #pragma GCC diagnostic ignored "-Wunused-function"
 #endif
 
-#include <ctype.h>
-#include <stdarg.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-/* Todos os includes do projeto usam caminhos a partir da pasta src/
-   (compile com -Isrc). */
 #include "../storage/page.c"
 #include "../storage/cache.c"
 #include "../index/b_plus_tree.c"
@@ -793,4 +784,200 @@ static int catalogo_carregar(Catalogo *cat, const char *caminho)
     return 1;
 }
 
-#endif /* CATALOG */
+#ifdef CATALOG_MAIN // Compilar com -DCATALOG_MAIN
+
+static void imprimir_separador(void) {
+    printf("============================================================\n");
+}
+
+/* Exibe um cabecalho formatado com linhas divisórias para separar visualmente
+ * cada etapa da execucao do programa na saida padrao. */
+static void imprimir_cabecalho_etapa(const char *titulo) {
+    printf("\n");
+    imprimir_separador();
+    printf("  %s\n", titulo);
+    imprimir_separador();
+}
+/* Ponto de entrada protegido por CATALOG_MAIN: inicializa e carrega o catalogo
+ * em disco, garante a existencia das tabelas e indices de teste, insere registros
+ * iterativamente com tratamento de duplicatas/erros, executa consultas SELECT
+ * (geral e filtrada) e persiste o catalogo atualizado ao final. */
+int main(void) {
+    Catalogo cat;
+    int status = catalogo_carregar(&cat, ARQUIVO_CATALOGO);
+
+    imprimir_cabecalho_etapa("1. INICIALIZACAO E CARREGAMENTO DO CATALOGO");
+    if (status < 0) {
+        fprintf(stderr, "  [ERRO] Falha ao carregar '%s': %s\n", ARQUIVO_CATALOGO, cat.mensagem);
+        return 1;
+    }
+    if (status == 0) {
+        printf("  [INFO] Arquivo '%s' nao encontrado; iniciando catalogo vazio.\n", ARQUIVO_CATALOGO);
+    } else {
+        printf("  [OK] Catalogo carregado com sucesso de '%s'.\n", ARQUIVO_CATALOGO);
+    }
+    catalogo_imprimir(&cat);
+
+    imprimir_cabecalho_etapa("2. CRIACAO DE TABELAS E INDICES");
+    if (!catalogo_buscar_tabela(&cat, "alunos")) {
+        Comando cmd_alunos;
+        memset(&cmd_alunos, 0, sizeof cmd_alunos);
+        cmd_alunos.tipo = CMD_CREATE;
+        strcpy(cmd_alunos.tabela, "alunos");
+        cmd_alunos.numero_colunas = 2;
+        strcpy(cmd_alunos.colunas[0].nome, "id");
+        cmd_alunos.colunas[0].tipo = TOKEN_INT;
+        strcpy(cmd_alunos.colunas[1].nome, "nome");
+        cmd_alunos.colunas[1].tipo = TOKEN_CHAR;
+
+        if (!catalogo_executar(&cat, &cmd_alunos)) {
+            fprintf(stderr, "  [ERRO] Falha ao criar tabela 'alunos': %s\n", cat.mensagem);
+            return 1;
+        }
+        printf("  [OK] Tabela 'alunos' criada.\n");
+    } else {
+        printf("  [INFO] Tabela 'alunos' ja existe no catalogo.\n");
+    }
+
+    if (!catalogo_buscar_tabela(&cat, "notas")) {
+        Comando cmd_notas;
+        memset(&cmd_notas, 0, sizeof cmd_notas);
+        cmd_notas.tipo = CMD_CREATE;
+        strcpy(cmd_notas.tabela, "notas");
+        cmd_notas.numero_colunas = 2;
+        strcpy(cmd_notas.colunas[0].nome, "id");
+        cmd_notas.colunas[0].tipo = TOKEN_INT;
+        strcpy(cmd_notas.colunas[1].nome, "nota");
+        cmd_notas.colunas[1].tipo = TOKEN_INT;
+
+        if (!catalogo_executar(&cat, &cmd_notas)) {
+            fprintf(stderr, "  [ERRO] Falha ao criar tabela 'notas': %s\n", cat.mensagem);
+            return 1;
+        }
+        printf("  [OK] Tabela 'notas' criada.\n");
+    } else {
+        printf("  [INFO] Tabela 'notas' ja existe no catalogo.\n");
+    }
+
+    if (!catalogo_buscar_indice(&cat, "idx_alunos_id")) {
+        Comando cmd_idx;
+        memset(&cmd_idx, 0, sizeof cmd_idx);
+        cmd_idx.tipo = CMD_CREATE_INDEX;
+        strcpy(cmd_idx.tabela, "alunos");
+        strcpy(cmd_idx.indice, "idx_alunos_id");
+        strcpy(cmd_idx.coluna_indice, "id");
+
+        if (!catalogo_executar(&cat, &cmd_idx)) {
+            fprintf(stderr, "  [ERRO] Falha ao criar indice 'idx_alunos_id': %s\n", cat.mensagem);
+            return 1;
+        }
+        printf("  [OK] Indice 'idx_alunos_id' criado em alunos(id).\n");
+    }
+
+    imprimir_cabecalho_etapa("3. INSERCAO ITERATIVA DE REGISTROS");
+    struct {
+        int id;
+        const char *nome;
+    } entradas_alunos[] = {
+        { 1,  "Ana"  },
+        { 2,  "Beto" },
+        { 3,  "Caio" },
+        { 4,  "Duda" },
+        { 5,  "Enzo" }
+    };
+    int n_alunos = (int)(sizeof entradas_alunos / sizeof entradas_alunos[0]);
+
+    for (int i = 0; i < n_alunos; i++) {
+        Comando ins;
+        memset(&ins, 0, sizeof ins);
+        ins.tipo = CMD_INSERT;
+        strcpy(ins.tabela, "alunos");
+        ins.numero_valores = 2;
+        ins.valores[0].tipo = TOKEN_NUMERO;
+        ins.valores[0].numero = entradas_alunos[i].id;
+        ins.valores[1].tipo = TOKEN_STRING;
+        strcpy(ins.valores[1].str, entradas_alunos[i].nome);
+
+        if (catalogo_executar(&cat, &ins)) {
+            printf("  [OK] Inserido em alunos: id=%d, nome='%s'\n",
+                   entradas_alunos[i].id, entradas_alunos[i].nome);
+        } else {
+            printf("  [AVISO] Ignorado (id=%d, nome='%s'): %s\n",
+                   entradas_alunos[i].id, entradas_alunos[i].nome, cat.mensagem);
+        }
+    }
+
+    struct {
+        int id;
+        int nota;
+    } entradas_notas[] = {
+        { 1, 90 },
+        { 2, 75 },
+        { 3, 85 },
+        { 4, 60 },
+        { 5, 95 }
+    };
+    int n_notas = (int)(sizeof entradas_notas / sizeof entradas_notas[0]);
+
+    for (int i = 0; i < n_notas; i++) {
+        Comando ins;
+        memset(&ins, 0, sizeof ins);
+        ins.tipo = CMD_INSERT;
+        strcpy(ins.tabela, "notas");
+        ins.numero_valores = 2;
+        ins.valores[0].tipo = TOKEN_NUMERO;
+        ins.valores[0].numero = entradas_notas[i].id;
+        ins.valores[1].tipo = TOKEN_NUMERO;
+        ins.valores[1].numero = entradas_notas[i].nota;
+
+        if (catalogo_executar(&cat, &ins)) {
+            printf("  [OK] Inserido em notas:  id=%d, nota=%d\n",
+                   entradas_notas[i].id, entradas_notas[i].nota);
+        } else {
+            printf("  [AVISO] Ignorado (id=%d, nota=%d): %s\n",
+                   entradas_notas[i].id, entradas_notas[i].nota, cat.mensagem);
+        }
+    }
+
+    imprimir_cabecalho_etapa("4. CONSULTAS SELECT");
+    Comando sel_todos;
+    memset(&sel_todos, 0, sizeof sel_todos);
+    sel_todos.tipo = CMD_SELECT;
+    strcpy(sel_todos.tabela, "alunos");
+    sel_todos.numero_condicoes = 0;
+
+    if (!catalogo_executar(&cat, &sel_todos)) {
+        fprintf(stderr, "  [ERRO] Falha no SELECT em 'alunos': %s\n", cat.mensagem);
+        return 1;
+    }
+
+    printf("\n");
+    Comando sel_filtro;
+    memset(&sel_filtro, 0, sizeof sel_filtro);
+    sel_filtro.tipo = CMD_SELECT;
+    strcpy(sel_filtro.tabela, "notas");
+    sel_filtro.numero_condicoes = 1;
+    strcpy(sel_filtro.condicoes[0].coluna, "nota");
+    sel_filtro.condicoes[0].operacao = TOKEN_MAIOR_IGUAL;
+    sel_filtro.condicoes[0].valor.tipo = TOKEN_NUMERO;
+    sel_filtro.condicoes[0].valor.numero = 80;
+
+    if (!catalogo_executar(&cat, &sel_filtro)) {
+        fprintf(stderr, "  [ERRO] Falha no SELECT filtrado em 'notas': %s\n", cat.mensagem);
+        return 1;
+    }
+
+    imprimir_cabecalho_etapa("5. PERSISTENCIA E ESTADO FINAL");
+    if (!catalogo_salvar(&cat, ARQUIVO_CATALOGO)) {
+        fprintf(stderr, "  [ERRO] Falha ao salvar catalogo em '%s'\n", ARQUIVO_CATALOGO);
+        return 1;
+    }
+    printf("  [OK] Catalogo salvo em '%s'.\n\n", ARQUIVO_CATALOGO);
+    catalogo_imprimir(&cat);
+    imprimir_separador();
+
+    return 0;
+}
+#endif // CATALOG_MAIN
+
+#endif // CATALOG 

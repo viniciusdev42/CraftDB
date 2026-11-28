@@ -319,4 +319,147 @@ void imprimir_estatisticas_cache(void) {
     printf("[cache] capacidade=%d uso=%d acertos=%ld faltas=%ld\n",
            cache.capacidade, cache.uso, cache.acertos, cache.faltas);
 }
-#endif
+
+#ifdef CACHE_MAIN // Compilar com -DCACHE_MAIN
+
+static void imprimir_frames_atuais(void) {
+    for (int i = 0; i < cache.capacidade; i++) {
+        if (cache.frames[i].pagina == -1) {
+            printf("  Frame %d: [VAZIO]\n", i);
+        } else {
+            printf("  Frame %d: pagina=%d | suja=%d | fixacoes=%d | ultimo_uso=%ld\n",
+                   i,
+                   cache.frames[i].pagina,
+                   cache.frames[i].suja,
+                   cache.frames[i].fixacoes,
+                   cache.frames[i].ultimo_uso);
+        }
+    }
+}
+
+/*
+ * Simulacao e analise do cache de paginas (3 frames, LRU / STEAL / NO-FORCE)
+ * Sequencia de acessos: 1, 2, 3, 1, 4, 2, 5, 1, 2, 3
+ *
+ * Premissas do cenario:
+ * - Capacidade do cache: 3 frames (NUM_FRAMES = 3), inicialmente vazios.
+ * - Politica de substituicao: LRU (expulsa o frame sem fixacoes com menor 'ultimo_uso').
+ * - Politica STEAL: frame sujo (suja == 1) escolhido para expulsao e' gravado em disco
+ *   antes de ser liberado.
+ * - Politica NO-FORCE: soltar(pag, 1) marca a pagina como suja na memoria, mas NAO
+ *   grava em disco imediatamente; a gravacao so ocorre na expulsao (STEAL) ou em
+ *   descarregar() / descarregar_todo_cache() / reiniciar_cache().
+ * - As paginas 2 e 5 sao modificadas em memoria quando entram como falta.
+ *
+ * Passo a passo da execucao:
+ *  1) Acesso 1 -> FALTA  (faltas = 1): carrega pag 1 no Frame 0 (u=1).
+ *  2) Acesso 2 -> FALTA  (faltas = 2): carrega pag 2 no Frame 1 (u=2); e' alterada e
+ *     marcada como suja (NO-FORCE: sem escrita em disco agora).
+ *  3) Acesso 3 -> FALTA  (faltas = 3): carrega pag 3 no Frame 2 (u=3).
+ *  4) Acesso 1 -> ACERTO (faltas = 3): pag 1 ja esta no Frame 0; atualiza u=4.
+ *  5) Acesso 4 -> FALTA  (faltas = 4): cache cheio; menor 'ultimo_uso' e' pag 2 (u=2,
+ *     Frame 1), que esta suja. Pela politica STEAL, ocorre a 1a ESCRITA EM DISCO
+ *     (grava pag 2) antes da expulsao; pag 4 entra no Frame 1 (u=5, limpa).
+ *  6) Acesso 2 -> FALTA  (faltas = 5): cache cheio; menor 'ultimo_uso' e' pag 3 (u=3,
+ *     Frame 2), que esta limpa (sem escrita). Pag 2 e' recarregada no Frame 2 (u=6),
+ *     alterada e marcada como suja novamente (NO-FORCE: sem escrita agora).
+ *  7) Acesso 5 -> FALTA  (faltas = 6): cache cheio; menor 'ultimo_uso' e' pag 1 (u=4,
+ *     Frame 0), que esta limpa (sem escrita). Pag 5 entra no Frame 0 (u=7), e'
+ *     alterada e marcada como suja (NO-FORCE: sem escrita agora).
+ *  8) Acesso 1 -> FALTA  (faltas = 7): cache cheio; menor 'ultimo_uso' e' pag 4 (u=5,
+ *     Frame 1), que esta limpa (sem escrita). Pag 1 entra no Frame 1 (u=8, limpa).
+ *  9) Acesso 2 -> ACERTO (faltas = 7): pag 2 ja esta no Frame 2; atualiza u=9
+ *     (continua suja; NO-FORCE nao grava neste momento).
+ * 10) Acesso 3 -> FALTA  (faltas = 8): cache cheio; menor 'ultimo_uso' e' pag 5 (u=7,
+ *     Frame 0), que esta suja. Pela politica STEAL, ocorre a 2a ESCRITA EM DISCO
+ *     (grava pag 5) antes da expulsao; pag 3 entra no Frame 0 (u=10, limpa).
+ *
+ * Resumo ao fim da sequencia:
+ * - Total de faltas: 8 (e 2 acertos).
+ * - Estado final dos frames:
+ *     Frame 0: pagina 3 (limpa, ultimo_uso = 10)
+ *     Frame 1: pagina 1 (limpa, ultimo_uso = 8)
+ *     Frame 2: pagina 2 (suja,  ultimo_uso = 9)
+ * - Paginas 2 e 5 foram alteradas? Sim, ambas foram modificadas e marcadas sujas.
+ * - Total de escritas em disco durante a sequencia: 2 escritas (ambas por STEAL
+ *   na expulsao de vitimas sujas: pag 2 no 5o acesso e pag 5 no 10o acesso).
+ *   Nota: a pag 2 permanece suja no cache ao final (NO-FORCE) e so sera gravada
+ *   se houver expulsao futura ou chamada a descarregar()/descarregar_todo_cache()/
+ *   reiniciar_cache().
+ */
+ 
+int main(void) {
+    const char *arquivo_teste = "test_cache.dat";
+    const int sequencia[] = {1, 2, 3, 1, 4, 2, 5, 1, 2, 3};
+    const int qtd_acessos = (int)(sizeof(sequencia) / sizeof(sequencia[0]));
+    int faltas_esperadas = 0;
+
+    remove(arquivo_teste);
+    if (configurar_arquivo(arquivo_teste) != 0) {
+        return EXIT_FAILURE;
+    }
+
+    /* Garante paginas 0..5 alocadas no arquivo de dados (total 6 paginas) */
+    while (total_paginas_alocadas() < 6) {
+        if (alocar_pagina() < 0) {
+            remove(arquivo_teste);
+            return EXIT_FAILURE;
+        }
+    }
+    if (sincronizar_dados() != 0) {
+        remove(arquivo_teste);
+        return EXIT_FAILURE;
+    }
+
+    reiniciar_cache();
+    printf("=== Simulacao de Cache (capacidade=%d, total_acessos=%d) ===\n",
+           cache.capacidade, qtd_acessos);
+
+    for (int i = 0; i < qtd_acessos; i++) {
+        int pag = sequencia[i];
+        long faltas_antes = cache.faltas;
+
+        unsigned char *buf = fixar(pag);
+        if (!buf) {
+            fprintf(stderr, "Erro no passo %d ao fixar pagina %d\n", i + 1, pag);
+            remove(arquivo_teste);
+            return EXIT_FAILURE;
+        }
+
+        int foi_falta = (cache.faltas > faltas_antes);
+        if (foi_falta) {
+            faltas_esperadas++;
+        }
+
+        /* Altera as paginas 2 e 5 na primeira vez que entram como faltas */
+        int marcar_suja = 0;
+        if (foi_falta && (pag == 2 || pag == 5)) {
+            buf[TAMANHO_CABECALHO] = (unsigned char)(buf[TAMANHO_CABECALHO] + 1);
+            marcar_suja = 1;
+        }
+
+        if (soltar(pag, marcar_suja) != 0) {
+            fprintf(stderr, "Erro no passo %d ao soltar pagina %d\n", i + 1, pag);
+            remove(arquivo_teste);
+            return EXIT_FAILURE;
+        }
+
+        printf("Passo %2d | Acesso pag %d -> %s (faltas=%ld)%s\n",
+               i + 1,
+               pag,
+               foi_falta ? "FALTA " : "ACERTO",
+               cache.faltas,
+               marcar_suja ? " [alterada -> suja=1]" : "");
+    }
+
+    printf("\n--- Estado final ao fim da sequencia ---\n");
+    printf("Total de faltas contadas: %d\n", faltas_esperadas);
+    imprimir_estatisticas_cache();
+    imprimir_frames_atuais();
+
+    remove(arquivo_teste);
+    return EXIT_SUCCESS;
+}
+#endif // CACHE_MAIN  
+
+#endif // CACHE 
