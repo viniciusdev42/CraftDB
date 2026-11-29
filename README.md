@@ -136,6 +136,21 @@ Coordena o fluxo de dados entre a camada de armazenamento (`Page,Cache`) e as ca
 4. Execute o container Docker com o comando `sudo docker run --rm -v craftdb-data:/data craft-db` 
  
 O Docker executa só o arquivo `main.c`.
+#### Comandos Docker
+
+```shell
+# Constrói a imagem Docker
+docker build -t craft-db .
+
+# Roda o container
+docker run --rm -it -v craftdb_data:/data craft-db
+
+# Executa um script SQL (montado a partir do host)
+docker run --rm -v craftdb_data:/data -v "$PWD":/sql:ro craft-db /sql/script.sql
+
+# Executa um script SQL e entra em modo interativo
+docker run --rm -it -v craftdb_data:/data -v "$PWD":/sql:ro craft-db -i /sql/script.sql
+``` 
 
 ---
 ## Notas de Desenvolvimento
