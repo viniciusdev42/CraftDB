@@ -22,7 +22,7 @@
 #include "page.c"
 
 #ifndef NUM_FRAMES
-#define NUM_FRAMES 4   // capacidade do cache: numero de frames (paginas) em memoria
+#define NUM_FRAMES 128   // capacidade do cache: numero de frames (paginas) em memoria
 #endif                 // pode ser sobrescrita em tempo de compilacao (ex.: -DNUM_FRAMES=3),
                         // o que os testes de aceitacao usam para variar a capacidade do cache
 typedef struct {
@@ -320,7 +320,7 @@ void imprimir_estatisticas_cache(void) {
            cache.capacidade, cache.uso, cache.acertos, cache.faltas);
 }
 
-#ifdef CACHE_MAIN // Compilar com -DCACHE_MAIN
+#ifdef CACHE_MAIN // Compilar com -DCACHE_MAIN e DNUM_FRAMES=3
 
 static void imprimir_frames_atuais(void) {
     for (int i = 0; i < cache.capacidade; i++) {

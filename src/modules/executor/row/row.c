@@ -241,7 +241,7 @@ int row_para_registro(const Row *row, Registro *reg) {
                         "(1a coluna INT e no maximo 2 colunas)\n", row->tabela);
         return -1;
     }
-
+    memset(reg, 0, sizeof *reg);
     reg->id    = row->campos[0].inteiro;
     reg->valor = 0;
 
@@ -249,9 +249,8 @@ int row_para_registro(const Row *row, Registro *reg) {
         const CampoRow *campo = &row->campos[1];
         if (campo->tipo == TOKEN_INT) {
             reg->valor = campo->inteiro;
-        } else if (!empacotar_char(campo->texto, &reg->valor)) {
-            fprintf(stderr, "Erro: CHAR da coluna '%s' nao cabe no formato fisico de 4 bytes\n",
-                    campo->nome);
+        } else if (!empacotar_char(campo->texto, reg)) {
+            fprintf(stderr, "Erro: CHAR da coluna '%s' nao cabe no registro fisico\n", campo->nome);
             return -1;
         }
     }
@@ -281,7 +280,7 @@ int row_de_registro(Row *row, const TabelaCat *tabela, const Registro *reg) {
         if (tabela->colunas[1].tipo == TOKEN_INT) {
             row->campos[1].inteiro = reg->valor;
         } else {
-            desempacotar_char(reg->valor, row->campos[1].texto);
+            desempacotar_char(reg, row->campos[1].texto);
         }
     }
     return 0;

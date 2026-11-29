@@ -24,8 +24,8 @@ static void reinicia_banco(void) {
 }
 
 /* ---------------------------------------------------------------------
- * Teste 1: alocacao de paginas
- * --------------------------------------------------------------------- */
+- Teste 1: alocacao de paginas
+- --------------------------------------------------------------------- */
 static void teste_alocacao_paginas(void) {
     printf("\n== Teste: alocacao de paginas ==\n");
     reinicia_banco();
@@ -44,8 +44,8 @@ static void teste_alocacao_paginas(void) {
 }
 
 /* ---------------------------------------------------------------------
- * Teste 2: validacao de tamanho de buffer e numero de pagina
- * --------------------------------------------------------------------- */
+- Teste 2: validacao de tamanho de buffer e numero de pagina
+- --------------------------------------------------------------------- */
 static void teste_validacoes(void) {
     printf("\n== Teste: validacao de buffer e numero de pagina ==\n");
     reinicia_banco();
@@ -81,8 +81,8 @@ static void teste_validacoes(void) {
 }
 
 /* ---------------------------------------------------------------------
- * Teste 3: escrita e leitura basicas (round-trip)
- * --------------------------------------------------------------------- */
+- Teste 3: escrita e leitura basicas (round-trip)
+- --------------------------------------------------------------------- */
 static void teste_leitura_escrita(void) {
     printf("\n== Teste: escrita e leitura de pagina ==\n");
     reinicia_banco();
@@ -104,8 +104,8 @@ static void teste_leitura_escrita(void) {
 }
 
 /* ---------------------------------------------------------------------
- * Teste 4: isolamento entre paginas
- * --------------------------------------------------------------------- */
+- Teste 4: isolamento entre paginas
+- --------------------------------------------------------------------- */
 static void teste_isolamento_paginas(void) {
     printf("\n== Teste: isolamento entre paginas ==\n");
     reinicia_banco();
@@ -141,8 +141,8 @@ static void teste_isolamento_paginas(void) {
 }
 
 /* ---------------------------------------------------------------------
- * Teste 5: sincronizacao de dados
- * --------------------------------------------------------------------- */
+- Teste 5: sincronizacao de dados
+- --------------------------------------------------------------------- */
 static void teste_sincronizacao(void) {
     printf("\n== Teste: sincronizacao de dados ==\n");
     reinicia_banco();
@@ -153,13 +153,14 @@ static void teste_sincronizacao(void) {
 }
 
 /* ---------------------------------------------------------------------
- * Teste: serializacao e desserializacao de registros (little-endian)
- * --------------------------------------------------------------------- */
+- Teste: serializacao e desserializacao de registros (little-endian)
+- --------------------------------------------------------------------- */
 static void teste_serializacao(void) {
     printf("\n== Teste: serializacao e desserializacao de registros ==\n");
 
     /* Round-trip simples, incluindo valor negativo */
     Registro original;
+    memset(&original, 0, sizeof(original));
     original.id = 1000;
     original.valor = -12345;
 
@@ -176,6 +177,7 @@ static void teste_serializacao(void) {
 
     /* Layout exato em little-endian, independente da CPU do host */
     Registro conhecido;
+    memset(&conhecido, 0, sizeof(conhecido)); /* CORRECAO: limpa lixo de memoria do campo texto */
     conhecido.id = 0x11223344;
     conhecido.valor = 42; /* 0x2A */
 
@@ -218,20 +220,20 @@ static void teste_serializacao(void) {
 }
 
 /* ---------------------------------------------------------------------
- * Teste 6: persistencia em disco entre execucoes (processos distintos)
- * --------------------------------------------------------------------- */
+- Teste 6: persistencia em disco entre execucoes (processos distintos)
+- --------------------------------------------------------------------- */
 
 /* Modo auxiliar: quando chamado com --persistencia-fase2, este mesmo
- * executavel apenas le a pagina 2 e imprime seus primeiros 8 bytes em
- * hexadecimal. E' invocado como um PROCESSO NOVO, sem nenhum estado em
- * memoria herdado do processo que gravou os dados. */
+- executavel apenas le a pagina 2 e imprime seus primeiros 8 bytes em
+- hexadecimal. E' invocado como um PROCESSO NOVO, sem nenhum estado em
+- memoria herdado do processo que gravou os dados. */
 static int modo_worker_persistencia(void) {
     unsigned char pagina[TAMANHO_PAGINA];
     if (ler_pagina(2, pagina, sizeof(pagina)) != 0) {
         return 1;
     }
     int i;
-    for (i = 0; i < TAMANHO_REGISTRO; i++) {
+    for (i = 0; i < 8; i++) { /* CORRECAO: alinhado para imprimir exatamente os 8 bytes lidos */
         printf("%02x ", pagina[TAMANHO_CABECALHO + i]);
     }
     printf("\n");
@@ -246,36 +248,36 @@ static void teste_persistencia(const char *caminho_executavel) {
         alocar_pagina();
     }
 
-    unsigned char registro[TAMANHO_REGISTRO] = {0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02, 0x03, 0x04};
+    unsigned char registro[8] = {0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02, 0x03, 0x04};
     unsigned char pagina[TAMANHO_PAGINA];
 
     ler_pagina(2, pagina, sizeof(pagina));
-    memcpy(pagina + TAMANHO_CABECALHO, registro, TAMANHO_REGISTRO);
+    memcpy(pagina + TAMANHO_CABECALHO, registro, 8);
 
     VERIFICA("registro gravado com sucesso antes de encerrar o processo",
              escrever_pagina(2, pagina, sizeof(pagina)) == 0);
 
     /* Encerra este "processo de escrita" e inicia um processo TOTALMENTE
-     * NOVO para verificar se os dados sobreviveram no arquivo em disco. */
+- NOVO para verificar se os dados sobreviveram no arquivo em disco. */
     char comando[512];
     snprintf(comando, sizeof(comando), "%s --persistencia-fase2", caminho_executavel);
 
     FILE *processo_filho = popen(comando, "r");
     int ok = 0;
     if (processo_filho != NULL) {
-        int valores[TAMANHO_REGISTRO];
+        int valores[8];
         int lidos = fscanf(processo_filho, "%x %x %x %x %x %x %x %x",
                             &valores[0], &valores[1], &valores[2], &valores[3],
                             &valores[4], &valores[5], &valores[6], &valores[7]);
         pclose(processo_filho);
 
-        if (lidos == TAMANHO_REGISTRO) {
-            unsigned char lido[TAMANHO_REGISTRO];
+        if (lidos == 8) { /* CORRECAO: valida se os 8 valores esperados foram lidos com sucesso */
+            unsigned char lido[8];
             int i;
-            for (i = 0; i < TAMANHO_REGISTRO; i++) {
+            for (i = 0; i < 8; i++) {
                 lido[i] = (unsigned char)valores[i];
             }
-            ok = (memcmp(lido, registro, TAMANHO_REGISTRO) == 0);
+            ok = (memcmp(lido, registro, 8) == 0);
         }
     }
 
@@ -283,8 +285,8 @@ static void teste_persistencia(const char *caminho_executavel) {
 }
 
 /* ---------------------------------------------------------------------
- * Programa principal dos testes
- * --------------------------------------------------------------------- */
+- Programa principal dos testes
+- --------------------------------------------------------------------- */
 int main(int argc, char *argv[]) {
     if (argc == 2 && strcmp(argv[1], "--persistencia-fase2") == 0) {
         return modo_worker_persistencia();

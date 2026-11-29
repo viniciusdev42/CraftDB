@@ -1,7 +1,7 @@
 /*
  * Teste de Aceitacao 1
  * ---------------------
- * Cenario: cache com 4 frames (capacidade padrao de cache.c).
+ * Cenario: cache com 128 frames (capacidade padrao de cache.c).
  *
  * Verifica que MULTIPLAS leituras (fixar) da MESMA pagina resultam em uma
  * UNICA leitura fisica em disco: a primeira fixar() deve ser falta (miss) e
@@ -32,7 +32,7 @@ int main(void) {
 
     printf("=== Teste 1: multiplas leituras da mesma pagina => uma unica leitura de disco (4 frames) ===\n");
 
-    VERIFICA(cache.capacidade == 4, "capacidade do cache e 4 (padrao)");
+    VERIFICA(cache.capacidade == 128, "capacidade do cache e 128 (padrao)");
 
     /* Prepara, sem usar o cache, uma pagina em disco com um registro conhecido */
     int pagina_alvo = alocar_pagina();

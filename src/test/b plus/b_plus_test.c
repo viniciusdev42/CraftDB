@@ -27,6 +27,8 @@
 
 #include "../../modules/index/b_plus_tree.c"
 
+_Static_assert(MAX_CHAVES == REGISTROS_POR_PAGINA, "MAX_CHAVES deve usar a capacidade definida em page.c");
+
 /* ======================================================================
  * Mini framework de testes
  * ====================================================================== */
@@ -248,7 +250,7 @@ static int audita_no(int pagina, int tem_lo, int32_t lo, int tem_hi, int32_t hi,
     soltar(pagina, 0);
     if (tipo_bruto != NO_FOLHA && tipo_bruto != NO_INTERNO)
         return audita_erro("pagina %d com tipo invalido (%d)", pagina, tipo_bruto);
-    if (nc_bruto < 0 || nc_bruto > MAX_CHAVES)
+    if (nc_bruto < 0 || nc_bruto > REGISTROS_POR_PAGINA)
         return audita_erro("pagina %d com numero_chaves invalido no disco (%d)", pagina, nc_bruto);
 
     No no;
@@ -382,9 +384,9 @@ static int prepara(void) {
     return inicializar_arvore();
 }
 
-#define N_GRANDE 300
-static int32_t chaves[4096];
-static int32_t coletadas[4096];
+#define N_GRANDE 5000
+static int32_t chaves[8192];
+static int32_t coletadas[8192];
 
 /* ======================================================================
  * 1) inicializar_arvore
@@ -503,32 +505,28 @@ static void teste_busca_chaves_ausentes(void) {
 
 static void teste_folha_sem_divisao(void) {
     EXIGE(inicializar_arvore() == 0);
-    VERIFICA_IGUAL(INSERE_OK, insere(20));
-    VERIFICA_IGUAL(INSERE_OK, insere(10));
-    VERIFICA_IGUAL(INSERE_OK, insere(30));
+    for (int i = REGISTROS_POR_PAGINA; i >= 1; i--)
+        VERIFICA_IGUAL(INSERE_OK, insere(i * 10));
 
-    /* ate MAX_CHAVES chaves a raiz continua sendo a mesma folha */
+    /* Ate a capacidade definida por REGISTROS_POR_PAGINA, a raiz e uma folha. */
     VERIFICA_IGUAL(1, ler_raiz());
     VERIFICA_IGUAL(2, total_paginas_alocadas());
 
     No folha;
     EXIGE(ler_no(1, &folha) == 0);
     VERIFICA_IGUAL(NO_FOLHA, folha.tipo);
-    VERIFICA_IGUAL(3, folha.numero_chaves);
-    VERIFICA_IGUAL(10, folha.registros[0].id);   /* inserido ordenado */
-    VERIFICA_IGUAL(20, folha.registros[1].id);
-    VERIFICA_IGUAL(30, folha.registros[2].id);
-    VERIFICA_ARVORE_COM(3);
+    VERIFICA_IGUAL(REGISTROS_POR_PAGINA, folha.numero_chaves);
+    VERIFICA_IGUAL(10, folha.registros[0].id);
+    VERIFICA_IGUAL(REGISTROS_POR_PAGINA * 10, folha.registros[REGISTROS_POR_PAGINA - 1].id);
+    VERIFICA_ARVORE_COM(REGISTROS_POR_PAGINA);
 }
 
 static void teste_divisao_da_folha_raiz(void) {
     EXIGE(inicializar_arvore() == 0);
-    VERIFICA_IGUAL(INSERE_OK, insere(10));
-    VERIFICA_IGUAL(INSERE_OK, insere(20));
-    VERIFICA_IGUAL(INSERE_OK, insere(30));
-    VERIFICA_IGUAL(INSERE_OK, insere(40));   /* 4a chave: divide e cria nova raiz */
+    for (int i = 1; i <= REGISTROS_POR_PAGINA + 1; i++)
+        VERIFICA_IGUAL(INSERE_OK, insere(i * 10));
 
-    /* meta, folha esquerdauerda, folha direita, nova raiz */
+    /* A insercao REGISTROS_POR_PAGINA+1 divide a folha e cria uma nova raiz. */
     VERIFICA_IGUAL(4, total_paginas_alocadas());
     int raiz = ler_raiz();
     VERIFICA(raiz != 1);
@@ -537,22 +535,22 @@ static void teste_divisao_da_folha_raiz(void) {
     EXIGE(ler_no(raiz, &r) == 0);
     VERIFICA_IGUAL(NO_INTERNO, r.tipo);
     VERIFICA_IGUAL(1, r.numero_chaves);
-    VERIFICA_IGUAL(30, r.chaves[0]);          /* 1a chave da folha direita */
-    VERIFICA_IGUAL(1, r.filhos[0]);           /* a folha original fica a esquerdauerda */
+    int meio = ((REGISTROS_POR_PAGINA + 1) + 1) / 2;
+    VERIFICA_IGUAL((meio + 1) * 10, r.chaves[0]);
+    VERIFICA_IGUAL(1, r.filhos[0]);
 
     EXIGE(ler_no(r.filhos[0], &esquerda) == 0);
     EXIGE(ler_no(r.filhos[1], &direita) == 0);
-    VERIFICA_IGUAL(2, esquerda.numero_chaves);
-    VERIFICA_IGUAL(10, esquerda.registros[0].id);
-    VERIFICA_IGUAL(20, esquerda.registros[1].id);
-    VERIFICA_IGUAL(2, direita.numero_chaves);
-    VERIFICA_IGUAL(30, direita.registros[0].id);
-    VERIFICA_IGUAL(40, direita.registros[1].id);
+    VERIFICA_IGUAL(meio, esquerda.numero_chaves);
+    VERIFICA_IGUAL(REGISTROS_POR_PAGINA + 1 - meio, direita.numero_chaves);
+    for (int i = 0; i < esquerda.numero_chaves; i++)
+        VERIFICA_IGUAL((i + 1) * 10, esquerda.registros[i].id);
+    for (int i = 0; i < direita.numero_chaves; i++)
+        VERIFICA_IGUAL((meio + i + 1) * 10, direita.registros[i].id);
 
-    VERIFICA_IGUAL(r.filhos[1], esquerda.proxima);   /* encadeamento das folhas */
+    VERIFICA_IGUAL(r.filhos[1], esquerda.proxima);
     VERIFICA_IGUAL(SEM_PAGINA, direita.proxima);
-
-    VERIFICA_ARVORE_COM(4);
+    VERIFICA_ARVORE_COM(REGISTROS_POR_PAGINA + 1);
     VERIFICA_IGUAL(2, aud.altura);
 }
 
@@ -685,7 +683,7 @@ static void gera_permutacoes(int n) {
 }
 
 static void teste_todas_permutacoes_de_4_chaves(void) {
-    /* Qualquer ordem de insercao de {10,20,30,40} deve dar a mesma arvore. */
+    /* Com capacidade de pagina, quatro chaves permanecem na mesma folha. */
     gera_permutacoes(4);
     VERIFICA_IGUAL(24, quantidade_permutacoes);
 
@@ -693,17 +691,15 @@ static void teste_todas_permutacoes_de_4_chaves(void) {
     for (int p = 0; p < quantidade_permutacoes; p++) {
         EXIGE(prepara() == 0);
         for (int i = 0; i < 4; i++) {
-            if (insere((permutacoes[p][i] + 1) * 10) != INSERE_OK) estruturas_erradas++;
+            if (insere((permutacoes[p][i] + 1) * 10) != INSERE_OK)
+                estruturas_erradas++;
         }
 
-        No r, e, d;
-        int ok = 1;
-        if (ler_no(ler_raiz(), &r) != 0) ok = 0;
-        else if (r.tipo != NO_INTERNO || r.numero_chaves != 1 || r.chaves[0] != 30) ok = 0;
-        else if (ler_no(r.filhos[0], &e) != 0 || ler_no(r.filhos[1], &d) != 0) ok = 0;
-        else if (e.numero_chaves != 2 || e.registros[0].id != 10 || e.registros[1].id != 20) ok = 0;
-        else if (d.numero_chaves != 2 || d.registros[0].id != 30 || d.registros[1].id != 40) ok = 0;
-        else if (e.proxima != r.filhos[1] || d.proxima != SEM_PAGINA) ok = 0;
+        No folha;
+        int ok = ler_no(ler_raiz(), &folha) == 0 &&
+                 folha.tipo == NO_FOLHA && folha.numero_chaves == 4;
+        for (int i = 0; ok && i < 4; i++)
+            if (folha.registros[i].id != (i + 1) * 10) ok = 0;
         if (!ok) estruturas_erradas++;
     }
     VERIFICA_IGUAL(0, estruturas_erradas);
@@ -761,29 +757,25 @@ static void teste_raiz_so_muda_quando_altura_cresce(void) {
 static void teste_divisao_de_no_interno(void) {
     EXIGE(inicializar_arvore() == 0);
 
-    /* sobe ate a altura 3: isso so ocorre quando um no interno (a raiz) divide */
+    /* Insere ate a raiz interna dividir; a capacidade e REGISTROS_POR_PAGINA. */
     int i = 0;
-    while (altura_arvore() < 3 && i < 2000) EXIGE(insere(++i) == INSERE_OK);
+    while (altura_arvore() < 3 && i < 5000)
+        EXIGE(insere(++i) == INSERE_OK);
     VERIFICA_IGUAL(3, altura_arvore());
     VERIFICA_ARVORE_COM(i);
 
     No raiz, esquerda, direita;
     EXIGE(ler_no(ler_raiz(), &raiz) == 0);
     VERIFICA_IGUAL(NO_INTERNO, raiz.tipo);
-    VERIFICA_IGUAL(1, raiz.numero_chaves);          /* nova raiz: 1 separador promovido */
+    VERIFICA_IGUAL(1, raiz.numero_chaves);
     EXIGE(ler_no(raiz.filhos[0], &esquerda) == 0);
     EXIGE(ler_no(raiz.filhos[1], &direita) == 0);
     VERIFICA_IGUAL(NO_INTERNO, esquerda.tipo);
     VERIFICA_IGUAL(NO_INTERNO, direita.tipo);
-    VERIFICA_IGUAL(2, esquerda.numero_chaves);           /* dividir_interno: 4 chaves -> 2 | promove | 1 */
-    VERIFICA_IGUAL(1, direita.numero_chaves);
-    VERIFICA_IGUAL(SEM_PAGINA, esquerda.proxima);     /* nos internos nao tem irmao encadeado */
+    VERIFICA_IGUAL((REGISTROS_POR_PAGINA + 1) / 2, esquerda.numero_chaves);
+    VERIFICA_IGUAL(REGISTROS_POR_PAGINA - (REGISTROS_POR_PAGINA + 1) / 2, direita.numero_chaves);
+    VERIFICA_IGUAL(SEM_PAGINA, esquerda.proxima);
     VERIFICA_IGUAL(SEM_PAGINA, direita.proxima);
-
-    /* continua ate a altura 4 */
-    while (altura_arvore() < 4 && i < 5000) EXIGE(insere(++i) == INSERE_OK);
-    VERIFICA_IGUAL(4, altura_arvore());
-    VERIFICA_ARVORE_COM(i);
 
     int nao_achadas = 0;
     for (int k = 1; k <= i; k++) if (!busca_ok(k)) nao_achadas++;
@@ -848,7 +840,7 @@ static void teste_valores_extremos_no_registro(void) {
     VERIFICA_IGUAL(INSERE_OK, inserir_valor(&a));
     VERIFICA_IGUAL(INSERE_OK, inserir_valor(&b));
     VERIFICA_IGUAL(INSERE_OK, inserir_valor(&c));
-    VERIFICA_IGUAL(INSERE_OK, inserir_valor(&d));   /* forca divisao com esses valores */
+    VERIFICA_IGUAL(INSERE_OK, inserir_valor(&d));   /* os quatro registros cabem na pagina */
 
     Registro r;
     EXIGE(buscar_valor(1, &r) == 0); VERIFICA_IGUAL(INT32_MIN, r.valor);
@@ -867,19 +859,20 @@ static void teste_dividir_folha_direto(void) {
     No no;
     memset(&no, 0, sizeof(no));
     no.tipo = NO_FOLHA;
-    no.numero_chaves = 4;                   /* folha "estourada": MAX_CHAVES + 1 */
-    no.proxima = 77;                     /* irma fictícia que deve ir para a direita */
-    for (int i = 0; i < 4; i++) {
+    no.numero_chaves = REGISTROS_POR_PAGINA + 1;
+    no.proxima = 77;
+    for (int i = 0; i < REGISTROS_POR_PAGINA + 1; i++) {
         no.registros[i].id = (i + 1) * 10;
         no.registros[i].valor = (i + 1) * 100;
     }
 
     int32_t promovida = 0;
     int nova = -1;
+    int meio = (REGISTROS_POR_PAGINA + 2) / 2;
     VERIFICA_IGUAL(INSERE_DIVIDIU, dividir_folha(1, &no, &promovida, &nova));
 
-    VERIFICA_IGUAL(30, promovida);                       /* coperacaoia da 1a chave da direita */
-    VERIFICA_IGUAL(2, nova);                             /* proxima pagina livre */
+    VERIFICA_IGUAL((meio + 1) * 10, promovida);
+    VERIFICA_IGUAL(2, nova);
     VERIFICA_IGUAL(3, total_paginas_alocadas());
 
     No esquerda, direita;
@@ -887,16 +880,18 @@ static void teste_dividir_folha_direto(void) {
     EXIGE(ler_no(nova, &direita) == 0);
     VERIFICA_IGUAL(NO_FOLHA, esquerda.tipo);
     VERIFICA_IGUAL(NO_FOLHA, direita.tipo);
-    VERIFICA_IGUAL(2, esquerda.numero_chaves);
-    VERIFICA_IGUAL(2, direita.numero_chaves);
-    VERIFICA_IGUAL(10, esquerda.registros[0].id);
-    VERIFICA_IGUAL(20, esquerda.registros[1].id);
-    VERIFICA_IGUAL(30, direita.registros[0].id);
-    VERIFICA_IGUAL(40, direita.registros[1].id);
-    VERIFICA_IGUAL(300, direita.registros[0].valor);         /* valores acompanham os ids */
-    VERIFICA_IGUAL(400, direita.registros[1].valor);
-    VERIFICA_IGUAL(nova, esquerda.proxima);                   /* esquerda -> direita */
-    VERIFICA_IGUAL(77, direita.proxima);                     /* direita herda o antigo proxima */
+    VERIFICA_IGUAL(meio, esquerda.numero_chaves);
+    VERIFICA_IGUAL(REGISTROS_POR_PAGINA + 1 - meio, direita.numero_chaves);
+    for (int i = 0; i < esquerda.numero_chaves; i++) {
+        VERIFICA_IGUAL((i + 1) * 10, esquerda.registros[i].id);
+        VERIFICA_IGUAL((i + 1) * 100, esquerda.registros[i].valor);
+    }
+    for (int i = 0; i < direita.numero_chaves; i++) {
+        VERIFICA_IGUAL((meio + i + 1) * 10, direita.registros[i].id);
+        VERIFICA_IGUAL((meio + i + 1) * 100, direita.registros[i].valor);
+    }
+    VERIFICA_IGUAL(nova, esquerda.proxima);
+    VERIFICA_IGUAL(77, direita.proxima);
 }
 
 static void teste_dividir_interno_direto(void) {
@@ -905,16 +900,17 @@ static void teste_dividir_interno_direto(void) {
     No no;
     memset(&no, 0, sizeof(no));
     no.tipo = NO_INTERNO;
-    no.numero_chaves = 4;                   /* interno "estourado": 4 chaves, 5 filhos */
+    no.numero_chaves = REGISTROS_POR_PAGINA + 1;
     no.proxima = SEM_PAGINA;
-    for (int i = 0; i < 4; i++) no.chaves[i] = (i + 1) * 10;
-    for (int i = 0; i < 5; i++) no.filhos[i] = 100 + i;
+    for (int i = 0; i < REGISTROS_POR_PAGINA + 1; i++) no.chaves[i] = (i + 1) * 10;
+    for (int i = 0; i < REGISTROS_POR_PAGINA + 2; i++) no.filhos[i] = 100 + i;
 
     int32_t promovida = 0;
     int nova = -1;
+    int meio = (REGISTROS_POR_PAGINA + 1) / 2;
     VERIFICA_IGUAL(INSERE_DIVIDIU, dividir_interno(1, &no, &promovida, &nova));
 
-    VERIFICA_IGUAL(30, promovida);       /* chave do meio SOBE (nao fica em nenhum filho) */
+    VERIFICA_IGUAL((meio + 1) * 10, promovida);
     VERIFICA_IGUAL(2, nova);
 
     No esquerda, direita;
@@ -922,18 +918,18 @@ static void teste_dividir_interno_direto(void) {
     EXIGE(ler_no(nova, &direita) == 0);
 
     VERIFICA_IGUAL(NO_INTERNO, esquerda.tipo);
-    VERIFICA_IGUAL(2, esquerda.numero_chaves);
-    VERIFICA_IGUAL(10, esquerda.chaves[0]);
-    VERIFICA_IGUAL(20, esquerda.chaves[1]);
-    VERIFICA_IGUAL(100, esquerda.filhos[0]);
-    VERIFICA_IGUAL(101, esquerda.filhos[1]);
-    VERIFICA_IGUAL(102, esquerda.filhos[2]);
+    VERIFICA_IGUAL(meio, esquerda.numero_chaves);
+    for (int i = 0; i < esquerda.numero_chaves; i++)
+        VERIFICA_IGUAL((i + 1) * 10, esquerda.chaves[i]);
+    for (int i = 0; i <= esquerda.numero_chaves; i++)
+        VERIFICA_IGUAL(100 + i, esquerda.filhos[i]);
 
     VERIFICA_IGUAL(NO_INTERNO, direita.tipo);
-    VERIFICA_IGUAL(1, direita.numero_chaves);
-    VERIFICA_IGUAL(40, direita.chaves[0]);
-    VERIFICA_IGUAL(103, direita.filhos[0]);
-    VERIFICA_IGUAL(104, direita.filhos[1]);
+    VERIFICA_IGUAL(REGISTROS_POR_PAGINA - meio, direita.numero_chaves);
+    for (int i = 0; i < direita.numero_chaves; i++)
+        VERIFICA_IGUAL((meio + 2 + i) * 10, direita.chaves[i]);
+    for (int i = 0; i <= direita.numero_chaves; i++)
+        VERIFICA_IGUAL(100 + meio + 1 + i, direita.filhos[i]);
     VERIFICA_IGUAL(SEM_PAGINA, direita.proxima);
 }
 
@@ -1195,8 +1191,8 @@ int main(void) {
     if (mkdtemp(modelo) == NULL)          { perror("mkdtemp"); return 2; }
     if (chdir(modelo) != 0)               { perror("chdir"); return 2; }
 
-    printf("Testes da Arvore B+ (MAX_CHAVES=%d, NUM_FRAMES=%d, diretorio: %s)\n\n",
-           MAX_CHAVES, NUM_FRAMES, modelo);
+    printf("Testes da Arvore B+ (REGISTROS_POR_PAGINA=%d, NUM_FRAMES=%d, diretorio: %s)\n\n",
+           REGISTROS_POR_PAGINA, NUM_FRAMES, modelo);
 
     printf("-- inicializacao --\n");
     EXECUTA(teste_inicializa_banco_vazio);

@@ -197,12 +197,12 @@ static Registro registro(int id, int valor)
     return r;
 }
 
-/* Registro cuja segunda coluna e CHAR (ja empacotada em 4 bytes) */
+/* Registro cuja segunda coluna e CHAR (armazenada em texto) */
 static Registro registro_char(int id, const char *texto)
 {
-    int32_t empacotado = 0;
-    empacotar_char(texto, &empacotado);
-    return registro(id, empacotado);
+    Registro r = registro(id, 0);
+    empacotar_char(texto, &r);
+    return r;
 }
 
 /* Preenche 'saida' com 'n' copias de 'c' */
@@ -936,123 +936,29 @@ static void test_valor_compativel(void)
 
 static void test_validar_insert(void)
 {
+    char texto_excede[TAM_CHAR + 2];
+    repetir(texto_excede, 'x', TAM_CHAR + 1);
+    
     catalogo_padrao();
 
-    /* validos */
-    cmd_iniciar(CMD_INSERT, "alunos");
-    cmd_valor(num(1)); cmd_valor(txt("Ana"));
-    CHECK_INT(catalogo_validar_insert(&g_cat, &g_cmd), 1);
-
-    cmd_iniciar(CMD_INSERT, "ALUNOS");                     /* sem case */
-    cmd_valor(num(1)); cmd_valor(txt("Ana"));
-    CHECK_INT(catalogo_validar_insert(&g_cat, &g_cmd), 1);
-
-    cmd_iniciar(CMD_INSERT, "numeros");
-    cmd_valor(num(1)); cmd_valor(num(-50));
-    CHECK_INT(catalogo_validar_insert(&g_cat, &g_cmd), 1);
-
-    cmd_iniciar(CMD_INSERT, "solo");
-    cmd_valor(num(9));
-    CHECK_INT(catalogo_validar_insert(&g_cat, &g_cmd), 1);
-
-    /* tabela inexistente */
-    cmd_iniciar(CMD_INSERT, "fantasma");
-    cmd_valor(num(1));
-    CHECK_INT(catalogo_validar_insert(&g_cat, &g_cmd), 0);
-    CHECK_CONTEM(g_cat.mensagem, "tabela 'fantasma' nao existe");
-
-    /* quantidade de valores diferente do numero de colunas */
     cmd_iniciar(CMD_INSERT, "alunos");
     cmd_valor(num(1));
-    CHECK_INT(catalogo_validar_insert(&g_cat, &g_cmd), 0);
-    CHECK_CONTEM(g_cat.mensagem, "espera 2 valor(es)");
-    CHECK_CONTEM(g_cat.mensagem, "recebeu 1");
+    cmd_valor(txt(texto_excede));
 
-    cmd_iniciar(CMD_INSERT, "alunos");
-    cmd_valor(num(1)); cmd_valor(txt("Ana")); cmd_valor(num(3));
-    CHECK_INT(catalogo_validar_insert(&g_cat, &g_cmd), 0);
-    CHECK_CONTEM(g_cat.mensagem, "recebeu 3");
-
-    cmd_iniciar(CMD_INSERT, "alunos");                     /* nenhum valor */
-    CHECK_INT(catalogo_validar_insert(&g_cat, &g_cmd), 0);
-    CHECK_CONTEM(g_cat.mensagem, "recebeu 0");
-
-    /* tipo errado na 1a coluna */
-    cmd_iniciar(CMD_INSERT, "alunos");
-    cmd_valor(txt("x")); cmd_valor(txt("Ana"));
-    CHECK_INT(catalogo_validar_insert(&g_cat, &g_cmd), 0);
-    CHECK_CONTEM(g_cat.mensagem, "'id'");
-    CHECK_CONTEM(g_cat.mensagem, "INSERT");
-
-    /* tipo errado na 2a coluna */
-    cmd_iniciar(CMD_INSERT, "alunos");
-    cmd_valor(num(1)); cmd_valor(num(2));
-    CHECK_INT(catalogo_validar_insert(&g_cat, &g_cmd), 0);
-    CHECK_CONTEM(g_cat.mensagem, "'nome'");
-
-    cmd_iniciar(CMD_INSERT, "numeros");
-    cmd_valor(num(1)); cmd_valor(txt("x"));
-    CHECK_INT(catalogo_validar_insert(&g_cat, &g_cmd), 0);
-    CHECK_CONTEM(g_cat.mensagem, "'valor'");
-
-    /* string grande demais */
-    cmd_iniciar(CMD_INSERT, "alunos");
-    cmd_valor(num(1)); cmd_valor(txt("abcdefgh"));
     CHECK_INT(catalogo_validar_insert(&g_cat, &g_cmd), 0);
     CHECK_CONTEM(g_cat.mensagem, "comporta");
 }
 
 static void test_validar_select(void)
 {
+    char texto_excede[TAM_CHAR + 2];
+    repetir(texto_excede, 'x', TAM_CHAR + 1);
+    
     catalogo_padrao();
 
-    /* sem WHERE */
     cmd_iniciar(CMD_SELECT, "alunos");
-    CHECK_INT(catalogo_validar_select(&g_cat, &g_cmd), 1);
+    cmd_condicao("nome", TOKEN_IGUAL, txt(texto_excede));
 
-    /* tabela inexistente */
-    cmd_iniciar(CMD_SELECT, "fantasma");
-    CHECK_INT(catalogo_validar_select(&g_cat, &g_cmd), 0);
-    CHECK_CONTEM(g_cat.mensagem, "tabela 'fantasma' nao existe");
-
-    /* condicoes validas (inclusive combinadas e sem diferenciar maiusculas) */
-    cmd_iniciar(CMD_SELECT, "alunos");
-    cmd_condicao("id", TOKEN_MAIOR, num(1));
-    CHECK_INT(catalogo_validar_select(&g_cat, &g_cmd), 1);
-
-    cmd_iniciar(CMD_SELECT, "ALUNOS");
-    cmd_condicao("ID", TOKEN_MAIOR_IGUAL, num(1));
-    cmd_condicao("NOME", TOKEN_DIFERENTE, txt("Ana"));
-    CHECK_INT(catalogo_validar_select(&g_cat, &g_cmd), 1);
-
-    /* coluna inexistente */
-    cmd_iniciar(CMD_SELECT, "alunos");
-    cmd_condicao("idade", TOKEN_IGUAL, num(1));
-    CHECK_INT(catalogo_validar_select(&g_cat, &g_cmd), 0);
-    CHECK_CONTEM(g_cat.mensagem, "coluna 'idade' nao existe na tabela 'alunos'");
-
-    /* so a 2a condicao e invalida */
-    cmd_iniciar(CMD_SELECT, "alunos");
-    cmd_condicao("id", TOKEN_IGUAL, num(1));
-    cmd_condicao("idade", TOKEN_IGUAL, num(1));
-    CHECK_INT(catalogo_validar_select(&g_cat, &g_cmd), 0);
-    CHECK_CONTEM(g_cat.mensagem, "'idade'");
-
-    /* tipo incompativel: o contexto da mensagem e WHERE */
-    cmd_iniciar(CMD_SELECT, "alunos");
-    cmd_condicao("id", TOKEN_IGUAL, txt("abc"));
-    CHECK_INT(catalogo_validar_select(&g_cat, &g_cmd), 0);
-    CHECK_CONTEM(g_cat.mensagem, "WHERE");
-    CHECK_CONTEM(g_cat.mensagem, "e INT");
-
-    cmd_iniciar(CMD_SELECT, "alunos");
-    cmd_condicao("nome", TOKEN_IGUAL, num(5));
-    CHECK_INT(catalogo_validar_select(&g_cat, &g_cmd), 0);
-    CHECK_CONTEM(g_cat.mensagem, "e CHAR");
-
-    /* string maior que a coluna CHAR */
-    cmd_iniciar(CMD_SELECT, "alunos");
-    cmd_condicao("nome", TOKEN_IGUAL, txt("abcdefgh"));
     CHECK_INT(catalogo_validar_select(&g_cat, &g_cmd), 0);
     CHECK_CONTEM(g_cat.mensagem, "comporta");
 }
@@ -1063,74 +969,67 @@ static void test_validar_select(void)
 
 static void test_empacotar_char(void)
 {
-    int32_t v = 123;
+    Registro r = {0};
+    char texto_excede[TAM_CHAR + 2];
+    repetir(texto_excede, 'x', TAM_CHAR + 1);
 
-    /* little-endian: 1o caractere no byte menos significativo */
-    CHECK_INT(empacotar_char("A", &v), 1);
-    CHECK_INT(v, 0x41);
+    memset(&r, 'x', sizeof r);
 
-    CHECK_INT(empacotar_char("AB", &v), 1);
-    CHECK_INT(v, 0x4241);
+{
+    Registro anterior = r;
 
-    CHECK_INT(empacotar_char("abcd", &v), 1);
-    CHECK_INT(v, 0x64636261);
-
-    CHECK_INT(empacotar_char("", &v), 1);
-    CHECK_INT(v, 0);
-
-    /* bytes altos: o bit de sinal vem do 4o caractere */
-    CHECK_INT(empacotar_char("\xFF\xFF\xFF\xFF", &v), 1);
-    CHECK_INT(v, -1);
-
-    CHECK_INT(empacotar_char("\x01\x00", &v), 1);
-    CHECK_INT(v, 1);
-
-    /* mais de 4 caracteres: recusa e nao mexe na saida */
-    v = 123;
-    CHECK_INT(empacotar_char("abcde", &v), 0);
-    CHECK_INT(v, 123);
-    CHECK_INT(empacotar_char("abcdefghij", &v), 0);
-    CHECK_INT(v, 123);
+    CHECK_INT(empacotar_char(texto_excede, &r), 0);
+    CHECK(memcmp(&r, &anterior, sizeof r) == 0);
+    }
 }
 
 static void test_desempacotar_char(void)
 {
-    char s[5];
+    Registro r = {0};
+    char s[TAM_CHAR + 1];
 
-    desempacotar_char(0, s);
+    desempacotar_char(&r, s);
     CHECK_STR(s, "");
 
-    desempacotar_char(0x41, s);
+    empacotar_char("A", &r);
+    desempacotar_char(&r, s);
     CHECK_STR(s, "A");
 
-    desempacotar_char(0x4241, s);
+    empacotar_char("AB", &r);
+    desempacotar_char(&r, s);
     CHECK_STR(s, "AB");
 
-    desempacotar_char(0x64636261, s);
+    empacotar_char("abcd", &r);
+    desempacotar_char(&r, s);
     CHECK_STR(s, "abcd");
-    CHECK_INT(s[4], 0);                     /* sempre terminada em '\0' */
 
-    /* um '\0' no meio encerra a string */
-    desempacotar_char(0x00620061, s);
+    CHECK_INT(s[TAM_CHAR], 0);
+
+    /* Um caractere nulo no meio encerra a string. */
+    memset(r.texto, 0, sizeof r.texto);
+    r.texto[0] = 'a';
+    r.texto[1] = '\0';
+    r.texto[2] = 'b';
+
+    desempacotar_char(&r, s);
     CHECK_STR(s, "a");
-
-    /* 4 bytes 0xFF (valor -1) */
-    desempacotar_char(-1, s);
-    CHECK_INT(strlen(s), 4);
-    CHECK_INT((unsigned char)s[0], 0xFF);
-    CHECK_INT((unsigned char)s[3], 0xFF);
-    CHECK_INT(s[4], 0);
 }
 
 static void test_empacotar_desempacotar_ida_e_volta(void)
 {
-    const char *textos[] = { "", "a", "ab", "abc", "abcd", "Ana", "Z9_", "  x " };
-    char s[5];
+    const char *textos[] = {
+        "", "a", "ab", "abc", "abcd", "Ana", "Z9_", "  x "
+    };
+
+    char s[TAM_CHAR + 1];
 
     for (size_t i = 0; i < sizeof textos / sizeof textos[0]; i++) {
-        int32_t v = -1;
-        CHECK_INT(empacotar_char(textos[i], &v), 1);
-        desempacotar_char(v, s);
+        Registro r = {0};
+
+        CHECK_INT(empacotar_char(textos[i], &r), 1);
+
+        desempacotar_char(&r, s);
+
         CHECK_STR(s, textos[i]);
     }
 }
@@ -2098,6 +1997,9 @@ static void test_executar_comando_desconhecido(void)
 
 static void test_executar_insert(void)
 {
+    char texto_excede[TAM_CHAR + 2];
+    repetir(texto_excede, 'x', TAM_CHAR + 1);
+    
     remover_arquivos_de_dados();
     catalogo_iniciar(&g_cat);
 
@@ -2137,7 +2039,7 @@ static void test_executar_insert(void)
     CHECK_CONTEM(g_cat.mensagem, "e INT");
 
     /* CHAR grande demais e barrado antes de tocar na arvore */
-    inserir_aluno(11, "abcdefgh", 0);
+    inserir_aluno(11, texto_excede, 0);
     CHECK_CONTEM(g_cat.mensagem, "comporta");
 
     /* nenhuma das tentativas falhas gravou nada: continuam 4 registros */

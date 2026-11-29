@@ -75,6 +75,10 @@ static void testar_criacao_e_consulta_de_esquema(void) {
 }
 
 static void testar_leitura_e_escrita(void) {
+    char texto_longo[TAM_CHAR + 2];
+    memset(texto_longo, 'A', TAM_CHAR + 1);
+    texto_longo[TAM_CHAR + 1] = '\0';
+
     puts("\n[2/3] Leitura e escrita");
 
     TabelaCat tabela = criar_tabela_teste();
@@ -101,7 +105,7 @@ static void testar_leitura_e_escrita(void) {
     puts("  - Casos negativos esperados (erros abaixo sao intencionais):");
     assert(row_definir_int(&row, 1, 10) == -1);
     assert(row_definir_char(&row, 0, "x") == -1);
-    assert(row_definir_char(&row, 1, "longo") == -1);
+    assert(row_definir_char(&row, 1, texto_longo) == -1);
     assert(row_definir_char(&row, 1, NULL) == -1);
     assert(row_definir_int(&row, 2, 1) == -1);
     assert(row_obter_int(&row, 1, &id) == -1);

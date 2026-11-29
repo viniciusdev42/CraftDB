@@ -15,8 +15,11 @@
 
 #define TAMANHO_PAGINA  4096  /* 4KB */
 #define TAMANHO_CABECALHO 16  /* 16B */
-#define TAMANHO_REGISTRO  8   /* 8B */  
-#define REGISTROS_POR_PAGINA ((TAMANHO_PAGINA - TAMANHO_CABECALHO) / TAMANHO_REGISTRO) /* 510B */
+#ifndef TAM_CHAR 
+#define TAM_CHAR 60
+#endif
+#define TAMANHO_REGISTRO  (TAM_CHAR + 8)   /* 68B */  
+#define REGISTROS_POR_PAGINA ((TAMANHO_PAGINA - TAMANHO_CABECALHO) / TAMANHO_REGISTRO) /* 60 */
 
 #define ARQUIVO_CRAFT_DB "craft-db.dat"
 
@@ -26,6 +29,13 @@
    em tempo de execucao por configurar_arquivo(). */
 
 static char ARQUIVO_DB[CAMINHO_ARQUIVO] = ARQUIVO_CRAFT_DB;
+
+/* Struct para operações de serialização e desserialização*/
+typedef struct {
+    int32_t id;
+    int32_t valor;
+    char texto[TAM_CHAR + 1];
+} Registro;
 
 /*
  configurar_arquivo(caminho)
@@ -53,13 +63,6 @@ int configurar_arquivo(const char *caminho) {
     strcpy(ARQUIVO_DB, caminho);
     return 0;
 }
-
-
-/* Struct para operações de serialização e desserialização*/
-typedef struct {
-    int32_t id;
-    int32_t valor;
-} Registro;
 
 /* Contador global de leituras físicas de página em disco (incrementado apenas
    dentro de ler_pagina(), em toda leitura bem-sucedida). Serve como uma sonda
@@ -258,11 +261,16 @@ static uint32_t desserializar_uint32_little_endian(const unsigned char *origem) 
 void serializar_registro(const Registro *registro, unsigned char *buffer) {
     serializar_uint32_little_endian((uint32_t)registro->id, buffer);
     serializar_uint32_little_endian((uint32_t)registro->valor, buffer + 4);
+    size_t n = strnlen(registro->texto, TAM_CHAR);
+    memcpy(buffer + 8, registro->texto, n);
+    memset(buffer + 8 + n, 0, TAM_CHAR - n);
 }
 
 void desserializar_registro(const unsigned char *buffer, Registro *registro) {
     registro->id    = (int32_t)desserializar_uint32_little_endian(buffer);
     registro->valor = (int32_t)desserializar_uint32_little_endian(buffer + 4);
+    memcpy(registro->texto, buffer + 8, TAM_CHAR);
+    registro->texto[TAM_CHAR] = '\0';
 }
 
 #ifdef PAGE_MAIN // Compilar com -DPAGE_MAIN 

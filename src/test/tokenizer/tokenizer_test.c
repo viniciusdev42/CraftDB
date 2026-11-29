@@ -29,7 +29,7 @@ static void verificar_token(Tokenizador *t, TipoToken esperado,
                             const char *lexema, int linha, int coluna,
                             const char *descricao)
 {
-    Token token = proximo_token(t);
+   Token token = proximo_token(t);
     char msg[320];
 
     int tipo_ok = (token.tipo == esperado);
@@ -204,18 +204,37 @@ static void testar_numeros(void)
 
 static void testar_strings(void)
 {
-    secao("Strings");
+     secao("Strings");
+
+    /* O limite de CHAR e 60 caracteres; testa o limite e o primeiro excesso. */
+    char string_60[TAM_CHAR + 1];
+    char string_61[TAM_CHAR + 2];
+    char entrada[256];
+
+    memset(string_60, 'A', TAM_CHAR);
+    string_60[TAM_CHAR] = '\0';
+    memset(string_61, 'B', TAM_CHAR + 1);
+    string_61[TAM_CHAR + 1] = '\0';
+
+    snprintf(entrada, sizeof entrada, "'' 'Ana' '%s' '%s' 'sem fechamento",
+             string_60, string_61);
+
     Tokenizador t;
-    iniciar_tokenizador(&t, "'' 'Ana' '12345678' '123456789' 'sem fechamento");
+    iniciar_tokenizador(&t, entrada);
     verificar_token(&t, TOKEN_STRING, "", 1, 1, "string vazia");
     verificar_token(&t, TOKEN_ESPACO, " ", 1, 3, "espaco");
     verificar_token(&t, TOKEN_STRING, "Ana", 1, 4, "string curta");
     verificar_token(&t, TOKEN_ESPACO, " ", 1, 9, "espaco");
-    verificar_token(&t, TOKEN_STRING, "12345678", 1, 10, "string com 8 caracteres");
-    verificar_token(&t, TOKEN_ESPACO, " ", 1, 20, "espaco");
-    verificar_token(&t, TOKEN_ERRO, "123456789", 1, 21, "string com 9 caracteres deve ser erro");
-    verificar_token(&t, TOKEN_ESPACO, " ", 1, 32, "espaco");
-    verificar_token(&t, TOKEN_ERRO, "sem fechamento", 1, 33, "string sem aspas de fechamento");
+    verificar_token(&t, TOKEN_STRING, string_60, 1, 10,
+                     "string com TAM_CHAR caracteres deve ser aceita");
+    verificar_token(&t, TOKEN_ESPACO, " ", 1, 10 + TAM_CHAR + 2, "espaco");
+    verificar_token(&t, TOKEN_ERRO, string_61, 1, 10 + TAM_CHAR + 3,
+                     "string com TAM_CHAR + 1 caracteres deve ser erro");
+    verificar_token(&t, TOKEN_ESPACO, " ", 1, 10 + TAM_CHAR + 3 + (TAM_CHAR + 1) + 2,
+                     "espaco");
+    verificar_token(&t, TOKEN_ERRO, "sem fechamento", 1,
+                     10 + TAM_CHAR + 3 + (TAM_CHAR + 1) + 3,
+                     "string sem aspas de fechamento");
 }
 
 static void testar_espacos_e_posicoes(void)

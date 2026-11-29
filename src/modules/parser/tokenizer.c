@@ -25,8 +25,12 @@
 /* Constantes                                                          */
 /* ------------------------------------------------------------------ */
 
-#define TAM_REGISTRO 8   /* tamanho fixo do registro, em bytes          */
+#ifndef TAM_CHAR
+#define TAM_CHAR 60
+#endif
+#define TAM_REGISTRO (TAM_CHAR + 8)  
 #define MAX_LEXEMA   64  /* tamanho maximo de um lexema (com o '\0')    */
+_Static_assert(TAM_CHAR < MAX_LEXEMA, "TAM_CHAR deve ser menor que MAX_LEXEMA");
 
 /* ------------------------------------------------------------------ */
 /* Tipos de token                                                      */
@@ -287,7 +291,7 @@ Token proximo_token(Tokenizador *t)
         return token;
     }
 
-    /* 5. Literal CHAR: 'texto' (no maximo TAM_REGISTRO caracteres) */
+    /* 5. Literal CHAR: 'texto' (no maximo TAM_CHAR caracteres) */
     if (caractere == '\'') {
         size_t tamanho = 0;
         avancar(t);                          /* abre aspas */
@@ -300,7 +304,7 @@ Token proximo_token(Tokenizador *t)
             return token;
         }
         avancar(t);                          /* fecha aspas */
-        token.tipo = (tamanho > TAM_REGISTRO) ? TOKEN_ERRO : TOKEN_STRING;
+        token.tipo = (tamanho > TAM_CHAR) ? TOKEN_ERRO : TOKEN_STRING;
         return token;
     }
 

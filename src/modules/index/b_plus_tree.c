@@ -36,7 +36,9 @@
 #include "../storage/page.c"
 #include "../storage/cache.c"
 
-#define MAX_CHAVES   3
+#ifndef MAX_CHAVES
+#define MAX_CHAVES REGISTROS_POR_PAGINA // 60 
+#endif
 #define NO_INTERNO   0
 #define NO_FOLHA     1
 #define SEM_PAGINA   (-1)
@@ -45,6 +47,8 @@
 #define OFFSET_CHAVES     TAMANHO_CABECALHO
 #define OFFSET_FILHOS     (OFFSET_CHAVES + MAX_CHAVES * 4)
 #define OFFSET_REGISTROS  TAMANHO_CABECALHO
+_Static_assert(OFFSET_REGISTROS + MAX_CHAVES * TAMANHO_REGISTRO <= TAMANHO_PAGINA, "folha nao cabe na pagina");
+_Static_assert(OFFSET_FILHOS + (MAX_CHAVES + 1) * 4 <= TAMANHO_PAGINA, "no interno nao cabe na pagina");
 
 #define INSERE_OK          0
 #define INSERE_DIVIDIU     1   /* uso interno: o no foi dividido e ha chave a promover */

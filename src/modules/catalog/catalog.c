@@ -54,7 +54,6 @@
 #define MAX_TABELAS       32                /* tabelas no catalogo          */
 #define MAX_INDICES       32                /* indices no catalogo          */
 #define TAM_INT           4                 /* bytes de uma coluna INT      */
-#define TAM_CHAR          4                 /* bytes de uma coluna CHAR     */
 #define TAM_ARQUIVO       (MAX_LEXEMA + 5)  /* "nome" + ".dat" + '\0'       */
 #define ARQUIVO_CATALOGO  "catalogo.cat"
 
@@ -437,21 +436,21 @@ static int selecionar_arquivo_tabela(Catalogo *cat, const TabelaCat *tabela) {
     return 1;
 }
 
-static int empacotar_char(const char *texto, int32_t *saida) {
-    uint32_t valor = 0;
-    size_t n = strlen(texto);
-    if (n > 4) return 0;
-    for (size_t i = 0; i < n; i++)
-        valor |= ((uint32_t)(unsigned char)texto[i]) << (i * 8);
-    *saida = (int32_t)valor;
+static int empacotar_char(const char *texto, Registro *reg) {
+     size_t n = strlen(texto);
+
+    if (n > TAM_CHAR)
+        return 0;
+
+    memset(reg->texto, 0, sizeof reg->texto);
+    memcpy(reg->texto, texto, n);
+
     return 1;
 }
 
-static void desempacotar_char(int32_t valor, char saida[5]) {
-    uint32_t u = (uint32_t)valor;
-    for (int i = 0; i < 4; i++) saida[i] = (char)((u >> (i * 8)) & 0xFF);
-    saida[4] = '\0';
-    for (int i = 3; i >= 0 && saida[i] == '\0'; i--) saida[i] = '\0';
+static void desempacotar_char(const Registro *reg, char saida[TAM_CHAR + 1]) {
+   memcpy(saida, reg->texto, TAM_CHAR);
+    saida[TAM_CHAR] = '\0';
 }
 
 static int catalogo_executar_insert(Catalogo *cat, const Comando *cmd) {
@@ -462,8 +461,8 @@ static int catalogo_executar_insert(Catalogo *cat, const Comando *cmd) {
     reg.id = cmd->valores[0].numero;
     if (tabela->numero_colunas > 1) {
         if (tabela->colunas[1].tipo == TOKEN_INT) reg.valor = cmd->valores[1].numero;
-        else if (!empacotar_char(cmd->valores[1].str, &reg.valor))
-            return erro_cat(cat, "CHAR da coluna '%s' nao cabe no formato fisico de 4 bytes", tabela->colunas[1].nome);
+        else if (!empacotar_char(cmd->valores[1].str, &reg))
+             return erro_cat(cat, "CHAR da coluna '%s' excede %d caracteres", tabela->colunas[1].nome, TAM_CHAR);
     }
     int r = inserir_valor(&reg);
     if (r == INSERE_DUPLICADO)
@@ -516,8 +515,8 @@ static int registro_corresponde(const ContextoSelect *ctx, const Registro *reg) 
         } else if (idx == 1 && t->colunas[1].tipo == TOKEN_INT) {
             if (!comparar_int(reg->valor, cond->operacao, cond->valor.numero)) return 0;
         } else if (idx == 1) {
-            char armazenado[5];
-            desempacotar_char(reg->valor, armazenado);
+            char armazenado[TAM_CHAR +1];
+            desempacotar_char(reg, armazenado);
             if (!comparar_char(armazenado, cond->operacao, cond->valor.str)) return 0;
         }
     }
@@ -531,8 +530,8 @@ static void imprimir_registro(const TabelaCat *t, const Registro *reg) {
         if (i == 0) printf("%d", reg->id);
         else if (t->colunas[i].tipo == TOKEN_INT) printf("%d", reg->valor);
         else {
-            char texto[5];
-            desempacotar_char(reg->valor, texto);
+            char texto[TAM_CHAR + 1];
+            desempacotar_char(reg, texto);
             printf("'%s'", texto);
         }
     }
