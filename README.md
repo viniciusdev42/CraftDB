@@ -66,6 +66,57 @@ O Catálogo guarda os **metadados** do CraftDB: quais tabelas existem,quais colu
 ---
 ### Módulo 5 - Executor + Filtro
 
+Coordena o fluxo de dados entre a camada de armazenamento (`Page,Cache`) e as camadas superiores (`Catalog`). Ele é composto por diversos submódulos,os quais atuam como **infraestrutura de suporte** para executar consultas de forma tipada.
+
+#### Row
+
+É a unidade de dados que serve como representação lógica de uma linha de uma tabela. Ela acessa os valores por meio da posição ou do identificador da coluna. Os nomes não são case-sensitive. O tipo definido no catálogo é preservado.
+
+---
+#### Query Validator
+
+É o componente que recebe a `AST` do Parser,valida operadores e tipos e retorna uma `Consulta Validada`. Ele não altera o catálogo e nem acessa o disco,ele só serve pra validar e rejeitar consultas.
+
+---
+#### Expression Evaluator
+
+É o componente que dá significado às expressões da `AST` do Parser. Ele recebe um nó,identifica o seu tipo e devolve um `Value`. Ele conhece o Row e utiliza a sua `API` pública.
+
+---
+#### Predicate Evaluator
+
+É o componente que avalia expressões cujo resultado é verdadeiro ou falso. Ele reaproveita o Expression Evaluator para resolver colunas,literais e comparações. É um componente essencial para a filtragem das operações.
+
+---
+#### Query Result
+
+É o componente utilizado para consumir o resultado de um `SELECT.` Ele decide o formato das consultas.
+
+---
+#### Table Scan
+
+É o componente responsável pela varredura sequencial. Ele pecorre todos os registros armazenados e entrega as tuplas lógicas,seguindo o modelo iterador.
+
+---
+#### Query Executor
+
+É o componente que executa um `SELECT` analisado pelo Parser e retorna um Query Result. É o componente que conecta todos os anteriores em um único fluxo ordenado.
+
+---
+#### Index Scan
+
+É o componente que utiliza a Árvore B+ em vez do Table Scan. Ele é o responsável por descobrir quais predicados do `WHERE` podem virar limites de busca. Só as linhas que passam por uma reavaliação de `WHERE` completa são entregues.
+
+---
+#### Filter
+
+É o componente que é responsável pela filtragem seguindo o modelo iterador. Ele recebe tuplas de um operador filho,avalia o predicado sobre cada um e entrega só as tuplas que satisfaçam determinadas condições.
+
+---
+#### Execution Plan
+
+É o componente que decide como um `SELECT` será executado: por Table Scan ou Index Scan (B+).  Ele analisa o `WHERE`,calcula a estimativa de custos,escolhe o método (Table ou Index) e executa como um iterador.
+
 ---
 ## Autores
 

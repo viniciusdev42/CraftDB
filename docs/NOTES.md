@@ -1448,6 +1448,116 @@ static int processar_script(Catalogo *cat, const char *texto)
 7. O catálogo inteiro precisa ser copiado para que possa ser validado.
 
 ---
+#### Expression Evaluator
+
+É o módulo que **dá significado** às expressões da AST do Parser. A sua função é receber um nó,identificar o seu tipo e devolver um `Value`. A avaliação **não depende** do armazento físico.O módulo só conhece a `Row` e utiliza a sua **API pública**. O Expression Evaluator possuí as seguintes estruturas de dados:
+
+1. `Value`: corresponde a um valor tipado. Nele só o membro correspondente ao tipo é relevante. O buffer de texto é dimensionado para caber tanto em um lexema de literal quanto no texto de uma coluna CHAR. 
+
+2. `Expressao`:  representa um nó da `AST`,o qual é um registro único com os campos de todos os tipos,com o `tipo` indicando quais são válidos. Nele,os filhos de uma comparação são **ponteiros** e não há `malloc`.
+
+3. `Avaliador`: guarda a última mensagem de erro,semelhante ao `Parser`. Isso dispensa variáveis globais e permite ter várias avaliações independentes.
+
+As principais funções de Expression Evaluator são:
+
+1. `avaliar_expressao`: identifica o tipo de nó e o avalia recursivamente
+
+2. `avaliar_coluna`: resolve o nome da coluna na `Row`,lê o valor conforme o tipo e devolve um `Value`.
+
+3. `comparar_valores`: verifica a compatibilidade de tipos,compara e aplica o operador.
+
+4. `avaliar_where`: avalia todas as condições do `WHERE` ligadas por `AND`.
+
+5. `expr_de_valor,expr_condicao`: convertem `Valor` e `Condicao` em nós de expressão.
+
+---
+##### Observações
+
+1. O Expression Evaluator utiliza a API da Row a fim de manter o isolamento do armazenamento físico. 
+
+2. Ele não utiliza nós com ponteiros para evitar vazamentos de memória. 
+
+3. A função mais complexa de se implementar foi `avaliar_expressao` devido a sua **recursividade**.
+
+4. A resolução de colunas por nome a cada linha **não escala bem**. Resolver a posição uma única vez antes de cada percurso elimina o custo da busca linear.
+
+5. Não há `OR,NULL` ou `NOT`,pois o parser não cria esses nós.
+
+6. Os erros de tipo e coluna só aparecem durante a avaliação da primeira linha,em vez de antes do percurso.
+
+---
+#### Predicate Evaluator
+
+O Predicate Evaluator avalia expressões cujo resultado é **verdadeiro** ou **falso**,como:
+
+``` sql
+id >= 10 AND nome = 'caio';
+id < 10 OR NOT(nome = 'ana');
+``` 
+
+
+Ele não sabe nada sobre páginas,cache ou B+,ele só trabalha com a representação lógica das linhas (Row),**reaproveitando** o Expression Evaluator para resolver colunas,literais e comparações.
+
+O Predicate Evaluator separa um `SELECT` de um `SELECT ... WHERE...`. Sem ele,não há filtragem de expressões.
+
+O Predicate Evaluator possuí as seguintes estruturas:
+
+1. `Predicado`: é um **nó** de uma árvore. Nele,as folhas são constantes ou comparações e os nós internos são operadores lógicos. Os filhos são ponteiros e o chamador é o dono dos nós,cabendo a ele mantê-los vivos até o final da avaliação. Portanto,não há `malloc`.
+
+2. `PredCondicao`: agrupa a árvore de expressão de uma condição do `Parser` (`ExprCondicao`) junto com o `Predicado` que a envolve. A sua função é manter os nós vivos na stack do caller.
+
+As principais funções do Predicate Evaluator são:
+
+1. `avaliar_predicado`: avalia a árvore de predicados contra a Row e devolve `1` ou `0` em `*resultado` 
+
+2. `linha_permanece`: também avalia a árvore de predicados,mas o predicado `NULL` significa "sem filtro",indicando que a linha permanece.
+
+3. `linha_permanece_where`: aplica o `WHERE` de um comando do parser. Em casos de erro,a linha não deve ser incluída no resultado.
+
+A função mais complexa é `pred_avaliar`,por envolver recursão,operandos NULL e limites de profundidade. Combinar `pred_avaliar` com `and` e `or` envolve resolver várias garantias ao mesmo tempo.
+
+---
+##### Observações
+
+1. Não há `NULL`,logo `AND,OR e NOT` só assumem verdadeiro ou falso.
+
+2. Os erros de tipos **dependem dos dados**,logo um `id >= 30 AND nome = 10` só falha nas linhas em que `id >= 30`.
+
+3. Árvores profundas são rejeitadas devido ao limite de profundidade ser fixado em 64.
+
+---
+#### Query Result
+
+É uma interface para consumir o resultado de um `SELECT`,como os metadados das colunas projetadas,as linhas materializadas e o acesso tipado aos valores. Antes dele,o CraftDB sabia produzir dados por meio do pipeline Page -> Cache -> B+ -> Row,mas os consumidores precisavam decidir como receber o resultado das consultas. No `catalog.c`,a função `catalog_executar_select` imprime dentro de um callback; em `row.c`, a função `row_pecorrer` entrega uma linha por vez. O Query Result fecha essa lacuna,sendo um objeto que carrega **o que foi projetado,o que foi encontrado e a forma de leitura**. Quem consome o resultado,depende só de Query Result.
+
+As principais estruturas de dados de Query Result são:
+
+1. `ColunaResultado`: representa os metadados de uma coluna projetada.
+
+2. `ValorResultado`: representa o valor de uma célula.
+
+3. `LinhaResultado`: representa uma linha do resultado,sendo um valor por coluna projetada,na ordem dos metadados.
+
+As principais funções de Query Result são:
+
+1. `qr_iniciar`: cria um resultado vazio,projetando colunas e nomes da tabela. A ordem começa a partir de `NULL`  ou `0`.
+
+2. `qr_adicionar_row`: projeta uma row sobre as colunas do resultado e acrescenta no final
+
+3. `qr_executar`: varre a tabela em ordem crescente da chave,aplica o filtro opcional e monta o resultado,devolvendo o número de linhas. Essa função é a mais custosa,já que ela acessa os módulos abaixo dela,como `page,cache e b_plus_tree`. A função `pecorrer_registros` segue a lista encadeada de folhas e cada leitura de folhas passa por `fixar()`. Sendo assim,cada folha é um **miss**.
+
+----
+##### Observações
+
+1. `qr_executar` só devolve o controle depois de ler a tabela inteira ou todas as linhas aprovadas pelo filtro. Em tabelas grandes isso aumenta a latência até a primeira linha.
+
+2. O filtro recebe a `Row` completa e não a projeção.
+
+3. As linhas reservam `MAX_COLUNAS` mesmo com projeção menor.
+
+4. `selecionar_arquivo_tabela` reinicia o cache a cada consulta e `fixar` reabre o arquivo para contar as páginas.
+
+---
 
 #### Table Scan
 
@@ -1590,3 +1700,123 @@ nt table_scan_fechar(TableScan *scan) {
     return status;
 }
 ```
+
+
+---
+#### Query Executor
+
+Executa um `SELECT` já analisado pelo Parser e retorna um `QueryResult`. Ele é o submódulo que liga todos os anteriores em um fluxo único e ordenado. As principais funções dele são:
+
+1. `executar_consulta`: executa o `SELECT` sobre o catálogo e retorna o número de linhas.
+
+2. `executor_validar_projecao`: confere a projeção contra a tabela já resolvida
+
+3. `executor_processar_linha`: processa uma row,projeta as colunas e acrescenta a linha ao resultado.
+
+4. `executor_varrer`:  abre o table scan,entrega cada tupla ao `executor_processar_linha` e fecha a varredura.
+
+---
+##### Observações
+
+1. O Query Executor valida antes de abrir a varredura,pois uma consulta inválida não toca o disco e nem o cache.
+
+2. Um erro de avaliação do `WHERE` aborta a consulta,pois ele pode descartar linhas por engano.
+
+---
+#### Index Scan
+
+O Index Scan utiliza a Árvore B+ em vez do Table Scan. Ele descobre quais predicados do `WHERE` podem virar limites de busca,desce até a folha do limite inferior e anda pela cadeia de folhas até passar do limite superior. Só as linhas que passam por uma reavaliação do `WHERE` completa são entregues.
+
+As principais funções do Index Scan são:
+
+1. `catalogo_listar_indices`: consulta o catálogo e preenche a lista com todos os índices da tabela. Ele só ler os metadados.
+
+2. `bplus_verificar_operacoes`: acessa a Árvore B+ e valida as suas capacidades.
+
+3. `planejar_index_scan`: avalia cada índice executável da lista e escolhe aquele que absorve mais condições do WHERE. 
+
+4. `index_scan_abrir`: valida o `SELECT` contra o catálogo,descobre os índices,confere as operações da B+,planeja e posicione o índice no limite inferior.
+
+---
+##### Observações
+
+1. Não há suporte a chaves `CHAR` e `OR.`
+
+2. Só há uma faixa por varredura
+
+3. Não há decisão automática entre Index Scan e Table Scan.
+
+---
+#### Filter
+
+É o operador de filtragem do modelo iterador. Ele recebe as tuplas de um operador filho,avalia um predicado sobre cada um e entrega só as tuplas que o satisfazem. 
+
+A interface `Operador`  é um contexto opaco com três ponteiros de função: qualquer coisa que a preencha pode ser um filho de um `Filter`.
+
+A estrutura `Filter` armazena os três primeiros campos como entradas guardados por `filter_iniciar`. Os demais campos são estados de execução,preparados por `filter_abrir`.
+
+As principais funções são:
+
+1. `filter_iniciar`: zera a estrutura e guarda as três referências,sem abrir o filho. Ela rejeita filtro e filho `NULL`.
+
+2. `filter_abrir`: confere se o filtro foi iniciado e que não está aberto,reinicia o avaliador,zera os contadores e a flag `terminado`,abre o filho e só então marca `aberto = 1`.
+
+3. `filter_next`: puxa as tuplas do filho,descartando as que não satisfazem o predicado e entrega a primeira tupla que o satisfaça.
+
+4. `filter_fechar`: fecha o filho e encerra o filter.
+
+---
+##### Observações
+
+1. Não é possível realizar duas varreduras,pois o `page.c` trabalha só com um único arquivo corrente.
+
+2.  Os filtros compartilham o mesmo avaliador,o que pode resultar em sobrescrita de mensagens.
+
+3. O predicado e o filho não são copiados.
+
+4. Não há semântica de `NULL`.
+
+---
+#### Execution Plan
+
+É o componente que decide como um SELECT será executado. Ele analisa o WHERE,estima o custos,escolhe o método e o executa como um iterador. Ao fim,ele demonstra a decisão,o motivo e os custos. 
+
+A decisão afeta só o desempenho. Tanto o Table quanto o Index Scan devolvem as mesmas linhas,na mesma ordem,pois o Index reavalia o WHERE completo.
+
+O Execution Plan não duplica a lógica dos vizinhos. Pecorrer a árvore e as folhas continua sendo trabalho do Index Scan e do Table Scan.
+
+O Execution Plan possuí as seguintes estruturas:
+
+1. `MetodoAcesso`: dispõe as opções de realizar a varredura pela tabela ou pelo índice
+
+2. `MotivoEscolha`: diz o porquê do método ter sido escolhido
+
+3. `EstatisticasTabela`: mostra a altura,as páginas de dados,as folhas e as linhas estimadas,além das chaves mínimas e máximas
+
+4. `PlanoExecucao`: exibe a decisão incluindo o método,motivo,faixa do índice,estatísticas,seletividade,custos e mensagens de erro
+
+5. `CursorPlano`: mostra o estado de execução,incluindo operadores abertos,contadores e mensagens de erro
+
+O plano (decisão) é separado do cursor(execução). Dessa forma,o mesmo plano pode ser aberto mais de uma vez, e o plano pode ser exibido sem executar nada.
+
+As principais funções de Execution Plan são:
+
+1. `plano_criar:` valida o `SELECT` e escolhe o plano
+
+2. `plano_abrir`: abre o operador escolhido pelo plano
+
+3. `plano_next`: entrega a próxima linha que satisfaça o `WHERE` completo,em ordem crescente
+
+4. `plano_fechar`:  fecha o operador e libera os pins de cache
+
+Os parâmetros do modelo de custo ficam no topo como constantes,sendo ajustados sem tocar a lógica. O `PLANO_CUSTO_PAGINA` vale 1 e representa o custo de ler uma página. O `PLANO_CUSTO_TUPLA` vale 0,01 e representa o custo de avaliar o `WHERE`.
+
+---
+##### Observações
+
+1. Só pode haver **um cursor por vez**. Não é possível abrir outra varredura entre `plano_abrir` e `plano_fechar`. Desse modo,não há concorrência entre consultas.
+
+2. A distribuição é **uniforme.** A seletividade supõe chaves espalhadas entre o mínimo e o máximo. Sendo assim,chaves muito agrupadas ou com grandes vazios enganam a estimativa
+
+3. O planejamento faz uma **leitura fria**. O plano_abrir reinicia o cache e as páginas são relidas na execução. Isso gera uma sobrecarga de leituras
+
