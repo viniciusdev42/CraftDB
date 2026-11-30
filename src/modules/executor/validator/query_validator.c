@@ -178,6 +178,8 @@ static int validar_estrutura(Validador *validador, const Comando *comando)
                 return rejeitar(validador,
                     "SELECT so suporta '*' (sem lista de colunas ou valores)");
             break;
+        case CMD_CREATE_INDEX:
+            break;   /* tratado pelo catalogo, nao pelo validador */
     }
 
     for (int i = 0; i < comando->numero_colunas; i++) {
@@ -338,6 +340,9 @@ static int validar_consulta(Validador *validador, Catalogo *cat,
         case CMD_CREATE: ok = validar_create(validador, cat, comando, saida); break;
         case CMD_INSERT: ok = validar_insert(validador, cat, comando, saida); break;
         case CMD_SELECT: ok = validar_select(validador, cat, comando, saida); break;
+        case CMD_CREATE_INDEX:
+            ok = rejeitar(validador, "CREATE INDEX nao e tratado pelo validador");
+            break;
     }
 
     if (!ok) {
@@ -402,6 +407,9 @@ static void imprimir_consulta_validada(const ConsultaValidada *q)
                 }
             }
             break;
+
+        case CMD_CREATE_INDEX:
+            break;   /* nunca chega aqui: o validador rejeita CREATE INDEX */
     }
 }
 

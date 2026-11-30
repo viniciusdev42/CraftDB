@@ -247,7 +247,7 @@ static void cli_borda(const int *larg, int n)
 static void cli_renderizar(const QueryResult *qr)
 {
     int  n = qr->numero_colunas;
-    int  larg[MAX_COLUNAS];
+    int  larg[MAX_COLUNAS] = {0};
     char celula[MAX_LEXEMA + 16];
 
     for (int c = 0; c < n; c++) {

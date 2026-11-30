@@ -450,7 +450,7 @@ static void teste_banco_nao_inicializado(void) {
 
 static void teste_busca_em_arvore_vazia(void) {
     EXIGE(inicializar_arvore() == 0);
-    Registro r = { 111, 222 };
+    Registro r = { 111, 222, "" };
     VERIFICA_IGUAL(1, buscar_valor(42, &r));
     VERIFICA_IGUAL(1, buscar_valor(0, &r));
     VERIFICA_IGUAL(1, buscar_valor(-7, &r));
@@ -462,10 +462,10 @@ static void teste_busca_em_arvore_vazia(void) {
 
 static void teste_insere_e_busca_uma_chave(void) {
     EXIGE(inicializar_arvore() == 0);
-    Registro novo = { 10, 12345 };
+    Registro novo = { 10, 12345, "" };
     VERIFICA_IGUAL(INSERE_OK, inserir_valor(&novo));
 
-    Registro lido = { 0, 0 };
+    Registro lido = { 0, 0, "" };
     VERIFICA_IGUAL(0, buscar_valor(10, &lido));
     VERIFICA_IGUAL(10, lido.id);
     VERIFICA_IGUAL(12345, lido.valor);
@@ -556,8 +556,8 @@ static void teste_divisao_da_folha_raiz(void) {
 
 static void teste_chave_duplicada(void) {
     EXIGE(inicializar_arvore() == 0);
-    Registro a = { 5, 100 };
-    Registro b = { 5, 999 };
+    Registro a = { 5, 100, "" };
+    Registro b = { 5, 999, "" };
     VERIFICA_IGUAL(INSERE_OK, inserir_valor(&a));
     int paginas = total_paginas_alocadas();
     VERIFICA_IGUAL(INSERE_DUPLICADO, inserir_valor(&b));
@@ -833,10 +833,10 @@ static void teste_chaves_negativas_e_extremos(void) {
 
 static void teste_valores_extremos_no_registro(void) {
     EXIGE(inicializar_arvore() == 0);
-    Registro a = { 1, INT32_MIN };
-    Registro b = { 2, INT32_MAX };
-    Registro c = { 3, -1 };
-    Registro d = { 4, 0 };
+    Registro a = { 1, INT32_MIN, "" };
+    Registro b = { 2, INT32_MAX, "" };
+    Registro c = { 3, -1, "" };
+    Registro d = { 4, 0, "" };
     VERIFICA_IGUAL(INSERE_OK, inserir_valor(&a));
     VERIFICA_IGUAL(INSERE_OK, inserir_valor(&b));
     VERIFICA_IGUAL(INSERE_OK, inserir_valor(&c));

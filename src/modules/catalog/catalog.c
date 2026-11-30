@@ -457,7 +457,7 @@ static int catalogo_executar_insert(Catalogo *cat, const Comando *cmd) {
     const TabelaCat *tabela = catalogo_buscar_tabela(cat, cmd->tabela);
     if (!catalogo_validar_insert(cat, cmd)) return 0;
     if (!selecionar_arquivo_tabela(cat, tabela)) return 0;
-    Registro reg = {0, 0};
+    Registro reg = {0};
     reg.id = cmd->valores[0].numero;
     if (tabela->numero_colunas > 1) {
         if (tabela->colunas[1].tipo == TOKEN_INT) reg.valor = cmd->valores[1].numero;
