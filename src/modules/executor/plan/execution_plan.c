@@ -55,7 +55,8 @@
  *      plano_abrir()  ->  plano_next() ... plano_next()  ->  plano_fechar()
  *
  *   - INDEX_SCAN : delega a index_scan_*, que ja reavalia o WHERE.
- *   - TABLE_SCAN : delega a table_scan_* e aplica linha_permanece_where().
+ *   - TABLE_SCAN : compoe table_scan_* como operador filho de Filter; o Filter
+ *                  aplica o WHERE do Comando e entrega apenas as linhas aprovadas.
  *   Se o Index Scan responder "nao aplicavel" ao abrir, o cursor degrada para
  *   Table Scan (cursor->degradado = 1) em vez de falhar.
  *
@@ -82,6 +83,7 @@
 #define EXECUTION_PLAN
 
 #include "../scan/index_scan.c"     /* table_scan.c + predicate_evaluator.c + catalogo + B+ */
+#include "../filter/filter.c"       /* operador Filter usado no caminho Table Scan */
 
 /* ------------------------------------------------------------------ */
 /* Parametros do modelo de custo (ajuste conforme medicoes reais)      */
@@ -448,9 +450,11 @@ typedef struct {
     int                  degradado;      /* 1 = Index Scan nao se aplicou         */
     int                  aberto;
 
-    TableScan            table_scan;
     IndexScan            index_scan;
-    Avaliador            avaliador;      /* WHERE do Table Scan                   */
+    ContextoTableScan    contexto_table_scan;
+    Operador             operador_table_scan;
+    Filter               filtro;
+    Avaliador            avaliador;      /* avaliador compartilhado com o Filter */
 
     long                 linhas_lidas;       /* tuplas avaliadas contra o WHERE   */
     long                 linhas_descartadas; /* reprovadas pelo WHERE             */
@@ -497,8 +501,14 @@ int plano_abrir(CursorPlano *c, Catalogo *cat, const PlanoExecucao *plano)
     }
 
     if (c->metodo == ACESSO_TABLE_SCAN) {
-        if (table_scan_abrir(&c->table_scan, cat, plano->tabela->nome) != 0)
-            return cursor_erro(c, "nao foi possivel abrir o Table Scan de '%s'", plano->tabela->nome);
+        operador_de_table_scan(&c->operador_table_scan, &c->contexto_table_scan,
+                               cat, plano->tabela->nome);
+        if (filter_iniciar_where(&c->filtro, &c->operador_table_scan,
+                                 plano->comando, &c->avaliador) != 0)
+            return cursor_erro(c, "nao foi possivel iniciar o Filter de '%s'", plano->tabela->nome);
+        if (filter_abrir(&c->filtro) != 0)
+            return cursor_erro(c, "nao foi possivel abrir o Filter/Table Scan de '%s'",
+                               plano->tabela->nome);
     }
 
     c->aberto = 1;
@@ -531,26 +541,15 @@ int plano_next(CursorPlano *c, Row *saida)
         return r;
     }
 
-    for (;;) {
-        int permanece = 0;
-        int r = table_scan_next(&c->table_scan, saida);
-
-        if (r < 0)
-            return cursor_erro(c, "falha durante o Table Scan");
-        if (r == 0)
-            return 0;
-        c->linhas_lidas++;
-
-        /* erro de avaliacao nunca vira "falso" em silencio */
-        if (linha_permanece_where(&c->avaliador, c->plano->comando, saida, &permanece) != 0)
-            return cursor_erro(c, "WHERE: %s", c->avaliador.mensagem);
-
-        if (permanece) {
-            c->linhas_emitidas++;
-            return 1;
-        }
-        c->linhas_descartadas++;
-    }
+    /* O Table Scan e o Filter formam um pipeline de operadores iteradores. */
+    int r = filter_next(&c->filtro, saida);
+    c->linhas_lidas       = c->filtro.linhas_lidas;
+    c->linhas_descartadas = c->filtro.linhas_descartadas;
+    if (r < 0)
+        return cursor_erro(c, "Filter/WHERE: %s", c->avaliador.mensagem);
+    if (r == 1)
+        c->linhas_emitidas++;
+    return r;
 }
 
 /* Fecha o operador (libera pins). Idempotente. Retorna 0 ou -1. */
@@ -562,7 +561,7 @@ int plano_fechar(CursorPlano *c)
         return -1;
     if (c->aberto) {
         status = (c->metodo == ACESSO_INDEX_SCAN) ? index_scan_fechar(&c->index_scan)
-                                                  : table_scan_fechar(&c->table_scan);
+                                                  : filter_fechar(&c->filtro);
         c->aberto = 0;
     }
     return status;

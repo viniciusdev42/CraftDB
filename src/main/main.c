@@ -29,7 +29,6 @@
 #include "../modules/executor/result/query_result.c"                                                   
 #include "../modules/executor/scan/table_scan.c"
 #include "../modules/executor/scan/index_scan.c"
-#include "../modules/executor/filter/filter.c"
 #include "../modules/executor/plan/execution_plan.c"
 
 /* ------------------------------------------------------------------ */
@@ -898,3 +897,4 @@ int main(int argc, char **argv)
     free(scripts);
     return (!terminal && s.erros > 0) ? 1 : 0;
 }
+
