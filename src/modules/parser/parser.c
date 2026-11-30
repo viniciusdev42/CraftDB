@@ -167,7 +167,7 @@ static int consumir_token(Parser *parser, TipoToken tipo, const char *descricao,
 }
 
 /* Recuperacao de erro: descarta tokens ate depois do proximo ';' */
-static void sincronizar(Parser *parser)
+static void __attribute__((unused)) sincronizar(Parser *parser)
 {
     while (parser->atual.tipo != TOKEN_FIM && parser->atual.tipo != TOKEN_PONTO_VIRGULA)
         avancar_parser(parser);
@@ -427,7 +427,7 @@ static void imprimir_valor(const Valor *valor)
         printf("'%s'", valor->str);
 }
 
-static void imprimir_comando(const Comando *comando)
+static void __attribute__((unused)) imprimir_comando(const Comando *comando)
 {
     switch (comando->tipo) {
         case CMD_CREATE:
