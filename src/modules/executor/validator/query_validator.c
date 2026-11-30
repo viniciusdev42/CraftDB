@@ -278,7 +278,14 @@ static int validar_select(Validador *validador, Catalogo *cat,
 
     if (!tabela)
         return rejeitar(validador, "tabela '%s' nao existe", comando->tabela);
-
+    
+     if (comando->numero_projecao < 0 || comando->numero_projecao > MAX_COLUNAS)
+        return rejeitar(validador, "contagem de colunas do SELECT invalida");
+    for (int i = 0; i < comando->numero_projecao; i++)
+        if (tabela_buscar_coluna(tabela, comando->projecao[i]) < 0)
+            return rejeitar(validador, "SELECT: coluna '%s' nao existe na tabela '%s'",
+                            comando->projecao[i], tabela->nome);
+    
     for (int i = 0; i < comando->numero_condicoes; i++) {
         const Condicao *cond = &comando->condicoes[i];
         int indice = tabela_buscar_coluna(tabela, cond->coluna);

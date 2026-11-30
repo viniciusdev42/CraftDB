@@ -1,15 +1,11 @@
 /* ============================================================
  *                 MAIN (SHELL / DRIVER DO BANCO)
  * ============================================================
- *
- * Ponto de entrada do programa. Fica na mesma pasta de execution_plan.c e
- * query_executor.c (todos os includes sao relativos a este arquivo).
- *
  * Uso:
  *   craft-db [-d DIR] [-i] [-q] [arquivo.sql ...]
  *
  * Compilacao:
- *   gcc -Wall -Wextra -o craft-db main.c
+ *   gcc -Wall -Wextra -DREADLINE main.c -o craft-db -lreadline
  *   (opcional: -DNUM_FRAMES=16 para variar a capacidade do cache)
  */
 
@@ -30,6 +26,12 @@
 #include "../modules/executor/scan/table_scan.c"
 #include "../modules/executor/scan/index_scan.c"
 #include "../modules/executor/plan/execution_plan.c"
+
+#ifdef READLINE
+#include <stdio.h>
+#include <readline/readline.h>
+#include <readline/history.h>
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Constantes e estado da sessao                                       */
@@ -301,6 +303,7 @@ static int cli_select(Sessao *s, const Comando *cmd, int apenas_plano)
     CursorPlano      cur;
     QueryResult      qr;
     Row              row;
+    const char      *nomes[MAX_COLUNAS];
     int              r, falha_resultado = 0, rc_fechar;
     double           t0 = cli_agora_ms(), ms;
     long             leituras0 = (long)contador_leituras_disco;
@@ -318,9 +321,11 @@ static int cli_select(Sessao *s, const Comando *cmd, int apenas_plano)
         return 0;
 
     /* 3) resultado com metadados das colunas (SELECT *) */
-    if (qr_iniciar(&qr, v.tabela, NULL, 0) != 0)
-        return cli_erro(s, "resultado", "nao foi possivel iniciar o resultado de '%s'",
-                        v.tabela->nome);
+       for (int i = 0; i < cmd->numero_projecao; i++)
+        nomes[i] = cmd->projecao[i];
+    if (qr_iniciar(&qr, v.tabela, cmd->numero_projecao > 0 ? nomes : NULL,
+                   cmd->numero_projecao) != 0)
+        return cli_erro(s, "execucao", "memoria insuficiente ao iniciar o resultado");
 
     /* 4) cursor do operador escolhido */
     if (plano_abrir(&cur, s->cat, &plano) != 0) {
@@ -780,19 +785,52 @@ static int cli_executar_fluxo(Sessao *s, FILE *f, const char *origem, int prompt
     Acumulador a = { NULL, 0, 0, 0 };
     char  *linha = NULL;
     size_t cap = 0;
-    int    resultado = CLI_OK, eco_anterior = s->eco;
+    int    resultado = CLI_OK, eco_anterior = s->eco, primeira_linha = 1;
 
     s->eco = eco;
-    for (;;) {
-        ssize_t n;
+    
+    ssize_t n;
 
-        if (prompt) {
-            fputs(a.tam ? CLI_PROMPT_CONT : CLI_PROMPT, stdout);
-            fflush(stdout);
+#ifdef READLINE
+        for(;;) {
+        if (prompt && f == stdin) {
+            char  *lida = readline(a.tam ? CLI_PROMPT_CONT : CLI_PROMPT);
+            size_t len;
+
+            if (lida == NULL)                       /* Ctrl+D */
+                break;
+            if (*lida)
+                add_history(lida);
+            len = strlen(lida);
+            free(linha);
+            linha = malloc(len + 2);
+            if (linha == NULL) {
+                free(lida);
+                break;
+            }
+            memcpy(linha, lida, len);
+            linha[len]     = '\n';                  /* readline nao devolve o '\n' */
+            linha[len + 1] = '\0';
+            cap = len + 2;
+            free(lida);
+        } else
+#endif
+        {
+            if (prompt) {
+                fputs(a.tam ? CLI_PROMPT_CONT : CLI_PROMPT, stdout);
+                fflush(stdout);
+            }
+            n = getline(&linha, &cap, f);
+            if (n < 0)
+                break;
         }
-        n = getline(&linha, &cap, f);
-        if (n < 0)
-            break;
+   
+        if (primeira_linha) {                       /* ignora BOM UTF-8 (EF BB BF) */
+            primeira_linha = 0;
+            if ((unsigned char)linha[0] == 0xEF && (unsigned char)linha[1] == 0xBB &&
+                (unsigned char)linha[2] == 0xBF)
+                memmove(linha, linha + 3, strlen(linha + 3) + 1);
+        }
         if (cli_processar_linha(s, &a, linha) == CLI_SAIR) {
             resultado = CLI_SAIR;
             break;

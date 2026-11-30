@@ -89,6 +89,8 @@ typedef struct {
 
     Condicao    condicoes[MAX_CONDICOES];   /* SELECT ... WHERE         */
     int         numero_condicoes;
+    char        projecao[MAX_COLUNAS][MAX_LEXEMA]; /* SELECT col, ... (0 = '*') */
+    int         numero_projecao;
 } Comando;
 
 /* ------------------------------------------------------------------ */
@@ -358,7 +360,23 @@ static int parse_select(Parser *parser, Comando *comando)
     comando->tipo = CMD_SELECT;
     avancar_parser(parser);                                   /* SELECT */
 
-    if (!consumir_token(parser, TOKEN_ASTERISCO, "'*'", NULL))        return 0;
+    if (parser->atual.tipo == TOKEN_ASTERISCO) {
+        avancar_parser(parser);                               /* SELECT * */
+    } else {
+        for (;;) {                                            /* SELECT col {, col} */
+            if (comando->numero_projecao >= MAX_COLUNAS)
+                return erro_formato(parser, &parser->atual,
+                                "numero maximo de colunas (%d) excedido", MAX_COLUNAS);
+            if (!consumir_token(parser, TOKEN_IDENTACAO, "'*' ou nome da coluna", &token))
+                return 0;
+            strcpy(comando->projecao[comando->numero_projecao++], token.lexema);
+            if (parser->atual.tipo == TOKEN_VIRGULA) {
+                avancar_parser(parser);
+                continue;
+            }
+            break;
+        }
+    }
     if (!consumir_token(parser, TOKEN_FROM, "FROM", NULL))            return 0;
     if (!consumir_token(parser, TOKEN_IDENTACAO, "nome da tabela", &token))  return 0;
     strcpy(comando->tabela, token.lexema);
