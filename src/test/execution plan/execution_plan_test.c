@@ -70,6 +70,43 @@ static int rodar(int N, int embaralhar) {
     printf("N=%-5d %-10s folhas real=%d est=%d | linhas real=%d est=%.0f | altura=%d\n",
            N, embaralhar ? "embaralhado" : "ordenado", fr, pl.stats.folhas, lr, pl.stats.linhas, pl.stats.altura);
 
+    /* Integracao: o caminho Table Scan do plano deve passar pelo operador Filter. */
+    iniciar_parser(&ps, "SELECT * FROM alunos WHERE id >= 1;");
+    if (!parse_comando(&ps, &cmd) || plano_criar(&pl, &cat, &cmd) != 0) {
+        printf("falha ao criar plano de integracao do Filter\n");
+        return 1;
+    }
+    if (pl.metodo != ACESSO_TABLE_SCAN) {
+        printf("plano de integracao deveria escolher Table Scan para faixa total\n");
+        return 1;
+    }
+    {
+        CursorPlano cursor;
+        Row linha_scan;
+        int rc, recebidas = 0;
+        if (plano_abrir(&cursor, &cat, &pl) != 0) {
+            printf("falha ao abrir pipeline Table Scan + Filter: %s\n", cursor.mensagem);
+            return 1;
+        }
+        if (!cursor.filtro.aberto) {
+            printf("Filter nao foi aberto pelo Execution Plan\n");
+            plano_fechar(&cursor);
+            return 1;
+        }
+        while ((rc = plano_next(&cursor, &linha_scan)) == 1) recebidas++;
+        if (rc < 0 || recebidas != N || cursor.filtro.linhas_lidas != N ||
+            cursor.filtro.linhas_descartadas != 0) {
+            printf("pipeline Filter incorreto: rc=%d recebidas=%d lidas=%d descartadas=%d\n",
+                   rc, recebidas, cursor.filtro.linhas_lidas, cursor.filtro.linhas_descartadas);
+            plano_fechar(&cursor);
+            return 1;
+        }
+        if (plano_fechar(&cursor) != 0) {
+            printf("falha ao fechar pipeline Filter\n");
+            return 1;
+        }
+    }
+
     int total = 0, divergentes = 0, certos = 0, escolheu_idx = 0;
     long regret = 0, melhor_total = 0, escolhido_total = 0;
     for (int q = 0; q < 300; q++) {
@@ -111,3 +148,4 @@ int main(void) {
     printf("\nTOTAL divergencias: %d\n", bad);
     return bad != 0;
 }
+

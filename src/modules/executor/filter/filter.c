@@ -79,6 +79,7 @@ typedef struct {
     /* Entradas guardadas em filter_iniciar (o filter nao e' dono delas). */
     Operador        *filho;
     const Predicado *predicado;
+    const Comando   *comando;          /* alternativa: WHERE vindo da AST do Parser */
     Avaliador       *avaliador;
 
     /* Estado de execucao, preparado em filter_abrir. */
@@ -119,6 +120,34 @@ int filter_iniciar(Filter *filtro, Operador *filho, const Predicado *predicado,
 
     filtro->filho     = filho;
     filtro->predicado = predicado;
+    filtro->comando   = NULL;
+    filtro->avaliador = avaliador;
+    return 0;
+}
+
+/*
+ filter_iniciar_where(filtro, filho, comando, avaliador)
+ Variante usada pelo executor SQL: avalia diretamente as condicoes do WHERE
+ armazenadas no Comando produzido pelo Parser. Mantem a API de Predicado para
+ os testes e usos independentes do Filter.
+*/
+int filter_iniciar_where(Filter *filtro, Operador *filho, const Comando *comando,
+                         Avaliador *avaliador)
+{
+    if (filtro == NULL) {
+        fprintf(stderr, "Erro: filter_iniciar_where recebeu filtro NULL\n");
+        return -1;
+    }
+    memset(filtro, 0, sizeof *filtro);
+
+    if (!operador_completo(filho) || comando == NULL || avaliador == NULL) {
+        fprintf(stderr, "Erro: filter_iniciar_where recebeu argumento invalido\n");
+        return -1;
+    }
+
+    filtro->filho     = filho;
+    filtro->predicado = NULL;
+    filtro->comando   = comando;
     filtro->avaliador = avaliador;
     return 0;
 }
@@ -186,7 +215,10 @@ int filter_next(Filter *filtro, Row *saida)
         filtro->linhas_lidas++;
 
         int permanece = 0;
-        if (linha_permanece(filtro->avaliador, filtro->predicado, saida, &permanece) != 0) {
+        int erro_avaliacao = filtro->comando != NULL
+            ? linha_permanece_where(filtro->avaliador, filtro->comando, saida, &permanece)
+            : linha_permanece(filtro->avaliador, filtro->predicado, saida, &permanece);
+        if (erro_avaliacao != 0) {
             fprintf(stderr, "Erro: filter: falha ao avaliar o predicado: %s\n",
                     filtro->avaliador->mensagem);
             filtro->terminado = 1;
